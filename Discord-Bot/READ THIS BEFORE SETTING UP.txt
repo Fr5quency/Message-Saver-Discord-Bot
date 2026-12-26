@@ -1,0 +1,6 @@
+in terminal paste the path of the discord bot folder (the 1 folder that holds everything) in ur terminal
+after it shows the path of the folder make sure u putted the discord bot token in the "token.txt" file
+then run "cargo run" (type this in the terminal) then press enter
+now it should delete the packages and the terminal will give an output saying "connected as ("your discord bot name")"
+and now invite it to any server and type something in that server and then try !ping it will log these messages in a folder named "Logs"
+and will also log it into the terminal u can read it directly And Your Ready To Go! Have Fun
