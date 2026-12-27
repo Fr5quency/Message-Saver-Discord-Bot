@@ -1,5 +1,6 @@
 # Message-Saver-Discord-Bot
-# **when this bot is in any server every message sent in that server will be logged into a file named logs and u can see every message there (Bot Built In Rust)**
+# **when this bot is in any server every message sent in that server will be logged into the "logs" folder, organized by bot then by server, so u can see every message there (Bot Built In Rust) — token.txt can hold more than one bot's token, one per line, to run several bots at once**
+
 **For All My Friends Here Im M5amykh0 (Mokhtar)**
 
 **make sure to read every .txt file in this repo (inside the discord-bot folder) you will need it !! (it contains setup guide and what to do after setup and how to run)**
