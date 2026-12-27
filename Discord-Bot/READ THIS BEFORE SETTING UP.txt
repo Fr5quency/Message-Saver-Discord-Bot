@@ -4,3 +4,6 @@ then run "cargo run" (type this in the terminal) then press enter
 now it should delete the packages and the terminal will give an output saying "connected as ("your discord bot name")"
 and now invite it to any server and type something in that server and then try !ping it will log these messages in a folder named "Logs"
 and will also log it into the terminal u can read it directly And Your Ready To Go! Have Fun
+
+Or just skip all this and download the .exe
+file for windows in releases and the .sh file for android
