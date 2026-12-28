@@ -34,4 +34,4 @@
 
 ## Testing and limits
 
-Windows and Linux builds, automated database tests and installer checks passed. Live Discord behavior and installation on an Android device have not been tested. Try a private test channel first. Edits and deletions missed while offline cannot be recovered. Exported copies must be deleted separately.
+Windows and Linux builds, automated database tests and installer checks passed. The dashboard also passed desktop and mobile layout checks in Chrome using sample data. Live Discord behavior and installation on an Android device have not been tested. Try a private test channel first. Edits and deletions missed while offline cannot be recovered. Exported copies must be deleted separately.
