@@ -52,7 +52,7 @@ $('loginForm').addEventListener('submit',async e=>{
 });
 $('logout').addEventListener('click',lock);
 $('filters').addEventListener('submit',e=>{e.preventDefault(); filters=Object.fromEntries(['q','guild','channel','bot'].map(k=>[k,$(k).value.trim()])); offset=0; messages().catch(report);});
-$('reset').addEventListener('click',()=>{ $('filters').reset(); filters={}; offset=0; messages().catch(report); });
+$('clearFilters').addEventListener('click',()=>{ $('filters').reset(); filters={}; offset=0; messages().catch(report); });
 $('prev').addEventListener('click',()=>{offset=Math.max(0,offset-50);messages().catch(report);});
 $('next').addEventListener('click',()=>{offset+=50;messages().catch(report);});
 async function download(format) {

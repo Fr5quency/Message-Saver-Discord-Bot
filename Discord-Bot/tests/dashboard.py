@@ -1,0 +1,71 @@
+"""Exercise the dashboard in Chrome with simulated API responses and no Discord connection."""
+from playwright.sync_api import sync_playwright, expect
+from pathlib import Path
+import urllib.parse as url
+
+def respond(route):
+    global erased
+    req = route.request
+    path = url.urlparse(req.url).path
+    args = url.parse_qs(url.urlparse(req.url).query)
+    if path == '/favicon.ico':
+        return route.fulfill(status=204)
+    if path in ['/', '/style.css', '/app.js']:
+        return route.fulfill(path=Path('web') / (path.lstrip('/') or 'index.html'), headers={'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"})
+    if req.headers.get('authorization') != 'Bearer test':
+        return route.fulfill(status=401, body='Invalid dashboard token')
+    if path == '/api/stats':
+        return route.fulfill(json=dict(count=0 if erased else 51, bots=[dict(slot=1, name='Example', state='Connected', saved_this_run=51, errors=0)], retention_days=7, channels=1))
+    if path == '/api/messages':
+        msgs = [dict(created=1777777777, guild='100', channel='200', author='300', content='Hello <b>text</b>', bot='400')]
+        return route.fulfill(json={'rows': [] if erased or args.get('q') == ['missing'] else msgs, 'more': args.get('offset') == ['0'] and (not erased)})
+    if path.startswith('/api/export/'):
+        return route.fulfill(body='[]' if path.endswith('json') else 'id,content')
+    if path == '/api/purge' and req.method == 'POST' and (req.post_data_json == dict(author='300')):
+        erased = True
+        return route.fulfill(json={'removed': 51})
+    return route.abort()
+with sync_playwright() as pw:
+    b = pw.chromium.launch(channel='chrome')
+    for w, h in [(1280, 960), (390, 844)]:
+        print(w, h, flush=True)
+        page = b.new_page(viewport=dict(width=w, height=h))
+        page.set_default_timeout(10000)
+        errors = []
+        erased = False
+        page.on('pageerror', lambda e: errors.append(str(e)))
+        page.route('**/*', respond)
+        page.goto('http://127.0.0.1:8787/')
+        L = page.locator
+        for val in ['wrong', 'test']:
+            L('#token').fill(val)
+            L('#loginForm button').click()
+            if val == 'wrong':
+                expect(L('#notice')).to_contain_text('Invalid')
+        expect(L('#count')).to_have_text('51')
+        expect(L('#messages')).to_contain_text('<b>text</b>')
+        L('#next').click()
+        expect(L('#page')).to_have_text('Page 2')
+        L('#prev').click()
+        expect(L('#page')).to_have_text('Page 1')
+        L('#q').fill('missing')
+        L('#q').press('Enter')
+        expect(L('#messages')).to_contain_text('No matching')
+        L('#clearFilters').click()
+        expect(L('#q')).to_have_value('')
+        expect(L('#messages')).to_contain_text('<b>text</b>')
+        for fmt in ['csv', 'json']:
+            with page.expect_download() as dl:
+                L('#' + fmt).click()
+            assert dl.value.suggested_filename == 'archive.' + fmt
+        page.on('dialog', lambda d: d.accept())
+        L('#author').fill('300')
+        L('#purgeForm button').click()
+        expect(L('#notice')).to_contain_text('Removed 51')
+        L('#logout').click()
+        expect(L('#workspace')).to_be_hidden()
+        assert L('#messages').text_content() == ''
+        assert not errors, errors
+        print('Dashboard checks passed')
+        page.close()
+    b.close()
