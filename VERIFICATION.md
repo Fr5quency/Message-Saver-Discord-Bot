@@ -1,4 +1,4 @@
-# V2 verification
+# V2.1 verification
 
 The [Actions runs](https://github.com/Fr5quency/Message-Saver-Discord-Bot/actions/workflows/rust.yml) show the results for each build. Both platforms test the original opt-in rules and automatic mode with synthetic data, including duplicate delivery, opt-outs, retention and purge across servers.
 
@@ -19,4 +19,4 @@ These checks require a real Discord bot and consenting participants. They are ou
 
 ## Automatic mode in test servers
 
-Use a separate test installation with approval and notice in both servers. Set `archive_all_servers = true` above any channel blocks, restart and check the dashboard shows **All servers**. Confirm the bot activity and `!archive-info` disclose the mode. Send sample text from a member and bot in each server without an opt-in. Check a new channel, a channel the bot cannot view and a DM. Only authorized, visible server text should appear. Test edit, deletion, opt-out, restart and dashboard purge. Confirm a subsequent opt-in restores saving only in its own channel. Returning to an empty channel list with automatic mode off clears test messages.
+Use a separate test installation with approval and notice in both servers. In `config.toml`, set `archive_all_servers = true` above any channel blocks, restart and check the dashboard shows **All servers**. Confirm the bot activity and `!archive-info` disclose the mode. Send sample text from a member and bot in each server without an opt-in. Check a new channel, a channel the bot cannot view and a DM. Only authorized, visible server text should appear. Test edit, deletion, opt-out, restart and dashboard purge. Confirm a subsequent opt-in restores saving only in its own channel. Returning to an empty channel list with automatic mode off clears test messages.

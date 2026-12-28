@@ -1,13 +1,13 @@
-# Message Saver Discord Bot V2
+# Message Saver Discord Bot V2.1
 
 A local Rust archive with multiple official Discord bots, SQLite, dashboard search, JSON and CSV exports, and 1–30 day retention.
 
 ## Automatic archiving across servers
 
-This build adds a switch for **all servers and all channels visible to any connected bot**, including new ones. Get approval from every server administrator, tell members before enabling it and limit bot access to authorized channels. Restrict who can install the bot. Keep the archive and exports on encrypted storage.
+**2.1V brings automatic message saving back.** One switch covers **all servers and all channels visible to any connected bot**, including new ones. Get approval from every server administrator, tell members before enabling it and limit bot access to authorized channels. Restrict who can install the bot. Keep the archive and exports on encrypted storage.
 
 1. Stop the bot. On Windows open **Message Saver Bot V2 → Open Setup Folder**.
-2. In `config.toml`, set the following option once, above any `[[channels]]` blocks.
+2. In `config.toml`, change `archive_all_servers = false` to the line below. If upgrading, add it once near the top, before any `[[channels]]` blocks. Keep your existing `port` and `retention_days` values.
 
 ```toml
 archive_all_servers = true
@@ -21,7 +21,7 @@ Automatic mode ignores the channel list. It saves new server text from members, 
 
 ## Installers
 
-The [2.0V release](https://github.com/Fr5quency/Message-Saver-Discord-Bot/releases/tag/MessageSaver2.0V) predates this setting. Use the Windows or Termux/Linux artifact from a successful [build](https://github.com/Fr5quency/Message-Saver-Discord-Bot/actions/workflows/rust.yml) containing this change. Unzip the artifact before running it.
+Download [MessageSaverBot-Setup.exe](https://github.com/Fr5quency/Message-Saver-Discord-Bot/releases/download/MessageSaver2.1V/MessageSaverBot-Setup.exe) for Windows or [setup-termux.sh](https://github.com/Fr5quency/Message-Saver-Discord-Bot/releases/download/MessageSaver2.1V/setup-termux.sh) for Android and Linux. See [Release 2.1V](https://github.com/Fr5quency/Message-Saver-Discord-Bot/releases/tag/MessageSaver2.1V) for upgrade notes. The 2.0V installer does not support this setting.
 
 - **Windows** — Install the unsigned per-user package. In the Start menu choose **Message Saver Bot V2 → Open Setup Folder**. Use the existing configuration files, then choose **Start Bot**. Uninstalling leaves local settings and the archive on disk.
 - **Android (Termux)** — Run `pkg install rust clang make curl tar` and `termux-setup-storage`. Download the shell installer, then run `bash ~/storage/downloads/setup-termux.sh`.
@@ -36,11 +36,12 @@ Installer users can skip steps 1, 3 and 7 below. Complete the remaining steps in
 2. In the Discord developer portal (https://discord.com/developers/applications), create or select your official bot application and enable Message Content Intent in the Bot settings. Only invite bots to servers where you have permission. Grant View Channel and Send Messages only in authorized channels; do not grant Administrator, View Audit Log or member/presence intents. Do not use personal account tokens.
 3. Open a terminal in `Discord-Bot/`. Copy `.env.example` to `.env` and `config.example.toml` to `config.toml`. On PowerShell: `Copy-Item .env.example .env; Copy-Item config.example.toml config.toml`. On Linux/macOS: `cp .env.example .env; cp config.example.toml config.toml`.
 4. In `.env`, supply your official bot tokens, separated by commas, and a separate random dashboard secret. Generate one using a password manager (32 or more ASCII letters/digits), or Python: `python -c "import secrets; print(secrets.token_urlsafe(32))"`. Never upload `.env` or the database. If a real token was previously committed, reset it immediately; deleting a file does not erase Git history.
-5. Choose automatic mode above or set up the default opt-in mode with authorized guild/channel IDs in `config.toml`. In Discord, enable Developer Mode under Advanced to copy server and channel IDs. Example (replace the illustrative IDs):
+5. Choose automatic mode above or set up the default opt-in mode with authorized guild/channel IDs in `config.toml`. In Discord, enable Developer Mode under Advanced to copy server and channel IDs. Replace the example IDs with yours for opt-in mode.
 
 ```toml
 retention_days = 7
 port = 8787
+archive_all_servers = false
 
 [[channels]]
 guild = "123456789012345678"
@@ -49,7 +50,7 @@ channel = "234567890123456789"
 
 In opt-in mode, repeat the block for each additional channel. An empty list disables recording in this mode. Changes require a restart.
 
-6. Post and pin a clear notice in every allowed channel before use: what is saved (message text, user ID, server/channel ID, timestamps, first bot ID), who can view and export it, retention, and how to opt out. Explain whether archiving is automatic or requires an opt-in. Inform members that the operator may have downloaded exports and provide a deletion contact.
+6. Post and pin a clear notice in every allowed channel before use. Explain what is saved (message text, user ID, server/channel ID, timestamps, first bot ID), who can view and export it, retention, and how to opt out. Explain whether archiving is automatic or requires an opt-in. Inform members that the operator may have downloaded exports and provide a deletion contact.
 7. From `Discord-Bot/`, run:
 
 ```sh

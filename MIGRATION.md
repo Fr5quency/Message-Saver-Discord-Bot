@@ -1,6 +1,11 @@
-# Updating V2
+# Updating from 2.0V to 2.1V
 
-Stop the running bot and install the updated build. Existing settings remain unchanged. The published 2.0V binary cannot read the new switch. See the [setup guide](README.md) before changing modes. Reverting to a channel list removes unlisted messages on startup, including all messages when the list is empty.
+1. Stop the bot with Ctrl+C. Keep any permitted backup of your archive private and encrypted.
+2. Install [2.1V](https://github.com/Fr5quency/Message-Saver-Discord-Bot/releases/tag/MessageSaver2.1V) in the same folder. Both installers preserve your existing `.env` and `config.toml`. The older executable cannot read the new switch.
+3. For automatic saving in every visible server channel, get approval and notify members in all affected servers. Add `archive_all_servers = true` near the top of `config.toml` before any `[[channels]]`. The channel list is ignored in this mode. To keep V2.0 behavior, leave the setting out or set it to false.
+4. Restart the bot and check **Archive scope** in the dashboard. In automatic mode it reads **All servers**. Existing opt-outs still apply. No DM or history import is enabled.
+
+**Before switching back**, check the channel list. On restart, opt-in mode removes unlisted messages. An empty list clears all saved messages. See the [setup guide](README.md) for details.
 
 ## Moving from V1 to V2
 
