@@ -4,6 +4,17 @@ A local Rust archive for voluntary, explicitly configured Discord server text ch
 
 **Privacy first:** only authorized, dedicated channels and messages from members who explicitly opt in. No direct messages, historical backfill, attachments, embed bodies, old edit versions, member tracking or audit-log scraping. The archive is not a surveillance tool. Never use it in a server without administrator approval and informed member participation.
 
+## Installers
+
+Get [Release 2.0V](https://github.com/Fr5quency/Message-Saver-Discord-Bot/releases/tag/MessageSaver2.0V) for the Windows installer and the Termux/Linux setup script.
+
+- **Windows** — Install the unsigned per-user package. In the Start menu choose **Message Saver Bot V2 → Open Setup Folder**. Use the existing configuration files, then choose **Start Bot**. Uninstalling leaves local settings and the archive on disk.
+- **Android (Termux)** — Run `pkg install rust clang make curl tar` and `termux-setup-storage`. Download the shell installer, then run `bash ~/storage/downloads/setup-termux.sh`.
+- **Linux** — Install Rust, Cargo, a C compiler, curl and tar. Run `bash setup-termux.sh` from the download folder.
+- **Shell installation** — The standalone script downloads a pinned V2 source revision. To build a local checkout instead, run `bash setup-termux.sh .` from the repository root. Configure the files in `~/.local/share/message-saver-bot`, then run `bash ~/.local/share/message-saver-bot/start-bot.sh`.
+
+Installer users can skip steps 1, 3 and 7 below. Complete the remaining steps in your setup folder before starting.
+
 ## Setup
 
 1. Install stable Rust and Cargo from https://rustup.rs/. On Windows, Rust's MSVC toolchain may require Visual Studio Build Tools with Desktop development with C++. On Linux, install your distribution's C compiler and build tools (bundled SQLite requires a C compiler).
@@ -58,10 +69,4 @@ Serenity handles gateway reconnects; if the client exits, V2 retries with bounde
 
 `src/main.rs` starts the dashboard, bot clients and retention task. `src/bot.rs` handles permitted Discord events. `src/database.rs` handles SQLite and unit tests. `src/config.rs` validates local configuration. `src/dashboard.rs` exposes authenticated local APIs. `web/` contains the bundled frontend. GitHub Actions checks Rust builds and tests on Windows and Linux.
 
-This V2 source is a draft until the supplied CI/build commands pass and you test with a private test server. Existing V1 release binaries and old log files are not migrated; treat old logs as sensitive and delete them when no longer authorized. Never commit archived messages or secrets.
-
-## Installer builds (release preparation)
-
-For Android Termux or Linux, extract this repository and run `bash setup-termux.sh`. The script builds and tests from the local source, installs per-user, and preserves existing `.env` and `config.toml` files. It does not start the bot automatically. Termux requires Rust and a C compiler (`pkg install rust clang make`); actual Android compatibility remains unverified.
-
-For Windows, GitHub Actions builds the release executable and packages it with NSIS using `installer/windows.nsi`. Download the `MessageSaverBot-Windows` workflow artifact after all checks pass, and test the installer on Windows before attaching `MessageSaverBot-Setup.exe` to a release. The installer preserves existing settings and does not start the bot automatically. Uninstalling preserves credentials, configuration and archived data for explicit cleanup. `RELEASE-NOTES.md` contains draft release notes and the previous release artwork.
+See [migration](MIGRATION.md) for the V1 upgrade and [verification](VERIFICATION.md) for testing limits.

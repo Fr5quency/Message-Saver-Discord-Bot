@@ -1,28 +1,37 @@
-# Release 2.0V — Message Saver Bot
+<img width="1774" height="887" alt="Message Saver Bot artwork" src="https://github.com/user-attachments/assets/8fd9c5e5-c2f8-4975-9d97-80a2681bb0d3" />
 
-<img width="1774" height="887" alt="Original Message Saver Bot artwork" src="https://github.com/user-attachments/assets/8fd9c5e5-c2f8-4975-9d97-80a2681bb0d3" />
+**Message Saver V2 is here!** You can now search saved messages, check each bot’s connection and export results from a local dashboard.
 
-**Major V2 update! Rust-powered multi-bot support with a local dashboard, SQLite storage and voluntary message archiving.**
+## What changed
 
-## What's new
+- SQLite keeps one copy of each message, even when two bots see it.
+- Search by text, server, channel or saving bot. Export up to 10,000 matching messages as JSON or CSV.
+- See live bot status, message counts and retries. Disconnected clients retry automatically.
+- Choose a retention period from 1 to 30 days. The default is 7 days.
+- The archive now saves text only in approved channels and only after each member opts in. DMs, attachments and earlier versions of edits are excluded.
 
-- Local SQLite database with duplicate prevention and configurable 1–30 day retention.
-- Password-protected local web dashboard with live bot statistics, search, filters and JSON/CSV export.
-- Bounded reconnect retries and asynchronous database operations.
-- Official bot tokens configured locally in `.env` instead of `token.txt`.
-- Explicit server/channel allowlist, member opt-in and opt-out, deletion handling and operator purge controls. No DM logging.
-- Windows installer build definition, Termux/Linux installer and GitHub Actions checks.
+**Upgrading from V1?** Stop V1 first. Move your official bot tokens from `token.txt` to the private `.env` file, separated by commas. Old logs stay separate. Never upload your tokens or database.
 
 ## Run on Windows
 
-Once the Windows build and installer checks pass, download `MessageSaverBot-Setup.exe` from the release assets and run it. It installs per-user, without administrator access. Open the setup folder from the Start menu, fill in `.env` and `config.toml`, then use the Start Bot shortcut. Do not publish an executable until compilation and installer smoke testing succeed.
+1. Download **MessageSaverBot-Setup.exe** below and run it. The installer is unsigned.
+2. From the Start menu, open **Message Saver Bot V2 → Open Setup Folder**.
+3. Complete the setup below, then select **Start Bot**.
 
 ## Run on Android (Termux) or Linux
 
-Install Rust and a C compiler (in Termux: `pkg install rust clang make`). Extract the V2 source archive, open the extracted directory, and run `bash setup-termux.sh`. The installer builds and tests the local source and preserves existing local configuration. Edit the `.env` and `config.toml` files in the install directory printed by the script, then run the printed start command. Termux compatibility has not yet been verified.
+1. On Android, install [Termux](https://f-droid.org/packages/com.termux/) and run `pkg install rust clang make curl tar`. On Linux, install Rust, Cargo, a C compiler, curl and tar.
+2. Download **setup-termux.sh** below. In Termux, run `termux-setup-storage` and then `bash ~/storage/downloads/setup-termux.sh`. On Linux, run `bash setup-termux.sh` from the download folder.
+3. The script downloads the V2 Rust source from this repository and builds it on your device. Allow time and disk space for compilation.
+4. Complete the setup in `~/.local/share/message-saver-bot`, then run `bash ~/.local/share/message-saver-bot/start-bot.sh`.
 
-## Dashboard and privacy
+## First start
 
-Open http://127.0.0.1:8787 on the same device. Only use dedicated channels with administrator approval and informed member participation. Members can use `!archive-info`, `!archive-optin`, and `!archive-optout`. Never share bot tokens, the dashboard secret or private archives. Offline events may be missed; no historical catch-up is performed.
+1. Enable **Message Content Intent** for each bot in the [Discord Developer Portal](https://discord.com/developers/applications). Grant **View Channel** and **Send Messages** in approved channels.
+2. Set `DISCORD_BOT_TOKENS` and a separate, random `DASHBOARD_TOKEN` in `.env`. Add your server and channel IDs in `config.toml`. See the [setup guide](https://github.com/Fr5quency/Message-Saver-Discord-Bot/blob/MessageSaver2.0V/README.md).
+3. Pin a notice explaining who can access and export messages, retention and how to opt out. Start the bot and open **http://127.0.0.1:8787** on the same device.
+4. Try `!ping` and `!archive-info`. Members can use `!archive-optin` to start saving their future messages or `!archive-optout` to stop and clear their saved messages in that channel.
 
-**Release gate:** this is draft release text. Publish only after the CI builds, tests, installer smoke tests and a voluntary test-server run succeed. Keep V1 releases intact. The artwork above is the original release image, not a screenshot of the V2 dashboard.
+## Testing and limits
+
+Windows and Linux builds, automated database tests and installer checks passed. Live Discord behavior and installation on an Android device have not been tested. Try a private test channel first. Edits and deletions missed while offline cannot be recovered. Exported copies must be deleted separately.

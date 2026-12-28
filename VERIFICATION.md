@@ -1,29 +1,17 @@
-# V2 verification report
+# V2 verification
 
-Status: source implementation, not a verified release.
+The [Actions runs](https://github.com/Fr5quency/Message-Saver-Discord-Bot/actions?query=branch%3Av2-development) show the results for each build. The release job requires successful Windows and Linux checks.
 
-## Passed in this environment
+- Both platforms run the SQLite checks, validate JavaScript syntax and run Cargo checks, unit tests and Clippy.
+- Windows builds the optimized bot and NSIS package, installs it silently in a temporary directory, compares the installed binary against the original and tests startup with blank credentials. A second installation checks that local settings survive.
+- Linux runs the shell installer from an isolated home directory. It downloads the pinned source revision, runs the Rust tests, builds the optimized application and checks configuration preservation and startup without credentials.
 
-- ZIP inventory and original Rust source inspection.
-- `node --check Discord-Bot/web/app.js` (syntax only).
-- `python Discord-Bot/tests/check_sql.py` using Python SQLite: schema, consent requirement, deduplication, edit ordering, text search, channel filtering, deletion tombstones, opt-out, re-opt-in, stale opt-in guard after operator purge, retention. Parsed the Cargo and example configuration TOML.
-- Final ZIP integrity check.
+## Manual checks for a private test server
 
-## Not verified here
+These checks require a real Discord bot and consenting participants. They are outside the automated build.
 
-- Rust compilation, Clippy, Cargo tests, dependency resolution, Windows/Linux release builds and live Discord integration (Rust and Cargo are not installed in the authoring environment).
-- Browser interaction and dashboard HTTP integration. No live Discord tokens were used.
-- Android/Termux build or performance benchmarking.
-
-Rust unit tests are included and the GitHub Actions workflow checks both Windows and Linux. Review and test locally before merging. No Cargo.lock is supplied because it could not be generated honestly without Cargo; generate and commit it after successful dependency resolution.
-
-## Source API references reviewed
-
-- https://docs.rs/serenity/0.12.5/serenity/client/trait.EventHandler.html
-- https://docs.rs/serenity/0.12.5/serenity/model/event/struct.MessageUpdateEvent.html
-- https://docs.rs/axum/latest/axum/middleware/fn.from_fn_with_state.html
-- https://docs.rs/crate/rusqlite/0.32.1
-
-## Release packaging follow-up
-
-GitHub access was initially rejected with HTTP 403. After installation of the connector, the V2 development branch was created successfully. The Windows NSIS installer definition and CI artifact build are not yet verified. The shell installer is syntax-checked; a real Rust/Termux build remains unverified. Do not publish the release until the actual build, installation and live test-server checks pass.
+1. Confirm a private message, an excluded channel and messages before opt-in produce no archived text.
+2. Run `!archive-info` and `!archive-optin` in the approved channel. Wait for the next second. Send a test message and check that the dashboard shows it once, even with two bots.
+3. Verify edit, delete, opt-out, dashboard purge and restart. Confirm opting out removes earlier messages and blocks new ones until opt-in.
+4. Test dashboard authentication, filters, exports and reconnection. Delete the test exports.
+5. Check installation separately on a physical Android device. Linux checks alone do not verify Termux.

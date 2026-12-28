@@ -7,6 +7,7 @@ permissions:
   contents: read
 jobs:
   check:
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
@@ -17,16 +18,43 @@ jobs:
         working-directory: Discord-Bot
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
       - run: python tests/check_sql.py
       - run: node --check web/app.js
       - run: cargo check --all-targets
       - run: cargo test
       - run: cargo clippy --all-targets
-      - run: cargo build --release
-      - name: Check shell installer syntax
+      - run: cargo build --release --locked
+        if: runner.os == 'Windows'
+      - name: Build and test the standalone shell installer
         if: runner.os == 'Linux'
-        run: bash -n ../setup-termux.sh
+        working-directory: .
+        shell: bash
+        env:
+          PREVIOUS_COMMIT: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          bash -n setup-termux.sh
+          export RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}"
+          export CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}"
+          export HOME="$RUNNER_TEMP/test-home"
+          mkdir -p "$HOME"
+          dest="$HOME/.local/share/message-saver-bot"
+          mkdir -p "$dest"
+          echo '# preserve test' > "$dest/.env"
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/v2-development && "$PREVIOUS_COMMIT" == "e65aedd39c3c5755f8bff34c938fe918bb19b1ab" ]]; then
+            bash setup-termux.sh
+          else
+            bash setup-termux.sh .
+          fi
+          test -x "$dest/discord_client"
+          test -x "$dest/start-bot.sh"
+          cmp Discord-Bot/config.example.toml "$dest/config.toml"
+          grep -qx '# preserve test' "$dest/.env"
+          if bash "$dest/start-bot.sh" 2>startup.log; then exit 1; fi
+          grep -q 'DISCORD_BOT_TOKENS' startup.log
       - name: Build Windows installer
         if: runner.os == 'Windows'
         shell: pwsh
@@ -39,6 +67,11 @@ jobs:
           & $compiler windows.nsi
           if ($LASTEXITCODE -ne 0) { throw 'Installer compilation failed' }
           if (!(Test-Path 'MessageSaverBot-Setup.exe')) { throw 'Installer missing' }
+      - name: Test fresh install and reinstall
+        if: runner.os == 'Windows'
+        shell: pwsh
+        working-directory: installer
+        run: ./smoke.ps1
       - name: Upload Windows installer
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4
@@ -53,3 +86,38 @@ jobs:
           name: MessageSaverBot-Termux-Linux
           path: setup-termux.sh
           if-no-files-found: error
+  publish:
+    needs: check
+    if: >-
+      github.event_name == 'push' &&
+      github.repository == 'Fr5quency/Message-Saver-Discord-Bot' &&
+      github.ref == 'refs/heads/v2-development' &&
+      github.event.before == 'e65aedd39c3c5755f8bff34c938fe918bb19b1ab' &&
+      github.event.head_commit.message == 'Publish Message Saver 2.0V with tested Windows and Linux installers'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Publish the two tested files as Release 2.0V
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=MessageSaver2.0V
+          gh run download "$GITHUB_RUN_ID" -n MessageSaverBot-Windows -D dist
+          gh run download "$GITHUB_RUN_ID" -n MessageSaverBot-Termux-Linux -D dist
+          cmp setup-termux.sh dist/setup-termux.sh
+          test -s dist/MessageSaverBot-Setup.exe
+          test "$(head -c 2 dist/MessageSaverBot-Setup.exe)" = MZ
+          existing="$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$tag" --jq '.[].ref')"
+          test -z "$existing"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/v2-development" --jq .object.sha)" = "$GITHUB_SHA"
+          sha256sum dist/*
+          gh release create "$tag" dist/MessageSaverBot-Setup.exe dist/setup-termux.sh \
+            --title 'Release 2.0V — Message Saver Bot' --target "$GITHUB_SHA" \
+            --notes-file RELEASE-NOTES.md --latest

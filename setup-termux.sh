@@ -1,26 +1,43 @@
 #!/usr/bin/env bash
-# Message Saver V2: build from an extracted, trusted source archive.
-# Run: bash setup-termux.sh [repository directory] [install directory]
+# Message Saver V2 for Android (Termux) and Linux
+# With no arguments, fetch the exact Rust source used in the 2.0V release.
+# To use a trusted local checkout, run bash setup-termux.sh /path/to/repo
 set -euo pipefail
 umask 077
-root="${1:-$(cd -- "$(dirname -- "$0")" && pwd)}"
-project="$root/Discord-Bot"
 dest="${2:-$HOME/.local/share/message-saver-bot}"
-if [[ ! -f "$project/Cargo.toml" || ! -f "$project/.env.example" || ! -f "$project/config.example.toml" ]]; then
-  printf '%s\n' 'Extract the V2 source ZIP, then pass its repository directory to this script.' >&2
-  exit 1
-fi
 if ! command -v cargo >/dev/null 2>&1; then
-  printf '%s\n' 'Install Rust and a C compiler first. On Termux: pkg install rust clang make' >&2
+  printf '%s\n' 'Install Rust and a C compiler first. In Termux run pkg install rust clang make curl tar' >&2
   exit 1
 fi
 work="$(mktemp -d)"
 trap 'rm -rf -- "$work"' EXIT
-printf '%s\n' 'Testing and building Message Saver V2 from local source...'
+if [[ $# -gt 0 ]]; then
+  root="$1"
+else
+  revision="e65aedd39c3c5755f8bff34c938fe918bb19b1ab"
+  root="$work/source"
+  mkdir "$root"
+  printf '%s\n' 'Downloading Message Saver V2 source from Fr5quency on GitHub...'
+  curl --fail --show-error --location --proto '=https' --proto-redir '=https' --retry 3 \
+    "https://github.com/Fr5quency/Message-Saver-Discord-Bot/archive/$revision.tar.gz" \
+    -o "$work/source.tar.gz"
+  tar -xzf "$work/source.tar.gz" --strip-components=1 -C "$root"
+fi
+project="$root/Discord-Bot"
+if [[ ! -f "$project/Cargo.toml" || ! -f "$project/.env.example" || ! -f "$project/config.example.toml" ]]; then
+  echo 'Expected the Message Saver V2 source folder.' >&2
+  exit 1
+fi
+if [[ -n "${TERMUX_VERSION:-}" ]]; then
+  export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-1}"
+  export CARGO_PROFILE_DEV_DEBUG=0
+fi
+printf '%s\n' 'Testing and building Message Saver V2 from source...'
 cargo test --manifest-path "$project/Cargo.toml" --target-dir "$work/target"
 cargo build --release --manifest-path "$project/Cargo.toml" --target-dir "$work/target"
 mkdir -p -- "$dest"
-install -m 700 -- "$work/target/release/discord_client" "$dest/discord_client"
+install -m 700 -- "$work/target/release/discord_client" "$dest/discord_client.new"
+mv -f -- "$dest/discord_client.new" "$dest/discord_client"
 install -m 600 -- "$project/.env.example" "$dest/.env.example"
 install -m 600 -- "$project/config.example.toml" "$dest/config.example.toml"
 if [[ ! -e "$dest/.env" && ! -L "$dest/.env" ]]; then
@@ -29,14 +46,14 @@ fi
 if [[ ! -e "$dest/config.toml" && ! -L "$dest/config.toml" ]]; then
   install -m 600 -- "$project/config.example.toml" "$dest/config.toml"
 fi
-cat > "$dest/start-bot.sh" <<'START'
+cat > "$work/start-bot.sh" <<'START'
 #!/usr/bin/env bash
 set -euo pipefail
 umask 077
 cd -- "$(dirname -- "$0")"
 exec ./discord_client
 START
-chmod 700 -- "$dest/start-bot.sh"
+install -m 700 -- "$work/start-bot.sh" "$dest/start-bot.sh"
 printf '\nInstalled to %s\n' "$dest"
 printf '%s\n' 'Edit .env and config.toml locally before starting. Use only voluntary, disclosed archive channels. No DMs are collected.'
 printf 'Start with: bash %q\n' "$dest/start-bot.sh"
