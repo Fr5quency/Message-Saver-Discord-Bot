@@ -17,12 +17,15 @@ pub struct Config {
     #[serde(default)]
     pub archive_all_servers: bool,
     #[serde(default)]
+    pub save_dms: bool,
+    #[serde(default)]
     pub channels: Vec<Channel>,
 }
 
 pub struct Secrets {
     pub tokens: Vec<String>,
     pub dashboard: String,
+    pub terminal: String,
 }
 
 pub fn valid_id(s: &str) -> bool {
@@ -41,14 +44,12 @@ impl Config {
         let raw = env::var("DISCORD_BOT_TOKENS").context("Set DISCORD_BOT_TOKENS")?;
         let tokens: Vec<_> = raw.split(',').map(str::trim).filter(|s| !s.is_empty())
             .map(str::to_owned).collect();
-        if tokens.is_empty() || tokens.len() > 16 || tokens.iter().collect::<HashSet<_>>().len() != tokens.len() {
-            bail!("Supply 1–16 distinct official bot tokens");
+        if tokens.is_empty() || tokens.iter().collect::<HashSet<_>>().len() != tokens.len() {
+            bail!("Supply one or more distinct official bot tokens");
         }
-        let dashboard = env::var("DASHBOARD_TOKEN").context("Set DASHBOARD_TOKEN")?;
-        if dashboard.len() < 32 || dashboard.len() > 128 || !dashboard.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
-            bail!("Dashboard token must be 32–128 ASCII letters/digits, '-' or '_'");
-        }
-        Ok((cfg, Secrets { tokens, dashboard }))
+        let dashboard = env::var("DASHBOARD_TOKEN").unwrap_or_default();
+        let terminal = env::var("TERMINAL_TOKEN").unwrap_or_default();
+        Ok((cfg, Secrets { tokens, dashboard, terminal }))
     }
 
     pub fn validate(&self) -> Result<()> {
@@ -65,6 +66,7 @@ impl Config {
     }
 
     pub fn allowed(&self, guild: &str, channel: &str) -> bool {
+        if guild == "DM" { return self.save_dms; }
         self.archive_all_servers || self.channels.iter().any(|c| c.guild == guild && c.channel == channel)
     }
 }
@@ -87,5 +89,23 @@ mod tests {
         assert!(all.channels.is_empty());
         assert!(all.allowed("1","2") && all.allowed("3","4"));
         assert!(toml::from_str::<Config>(&format!("{old}\narchive_all_servers = true")).is_err());
+    }
+}
+
+impl Secrets {
+    pub fn check(&self, mode: crate::access::Mode) -> Result<()> {
+        for (name,secret,needed) in [
+            ("DASHBOARD_TOKEN", &self.dashboard, mode.web()),
+            ("TERMINAL_TOKEN", &self.terminal, mode.files()),
+        ] {
+            if !needed { continue; }
+            if !(32..=128).contains(&secret.len()) || !secret.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
+                bail!("Set {name} in .env to 32–128 letters, digits, '-' or '_'.");
+            }
+            if self.tokens.contains(secret) || self.dashboard == self.terminal {
+                bail!("Use different tokens for Discord, terminal and dashboard.");
+            }
+        }
+        Ok(())
     }
 }

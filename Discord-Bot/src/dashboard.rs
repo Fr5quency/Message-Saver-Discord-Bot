@@ -88,7 +88,7 @@ async fn export_csv(State(a): State<App>,Query(mut f): Query<Filter>) -> ApiResu
     }).await.map_err(|e|internal(e.into()))?.map_err(internal)?;
     Ok(([(header::CONTENT_TYPE,"text/csv; charset=utf-8"),(header::CONTENT_DISPOSITION,"attachment; filename=archive.csv")],body).into_response())
 }
-pub async fn serve(db: Db,cfg: Arc<Config>,statuses: Statuses,secret: String) -> Result<()> {
+pub async fn serve(db: Db,cfg: Arc<Config>,statuses: Statuses,secret: String,mode: crate::access::Mode) -> Result<()> {
     let listener=tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST,cfg.port)).await?;
     let a=App{db,cfg,statuses,secret:Arc::from(secret)};
     let app=Router::new()
@@ -99,6 +99,15 @@ pub async fn serve(db: Db,cfg: Arc<Config>,statuses: Statuses,secret: String) ->
         .route("/api/export/json",get(export_json)).route("/api/export/csv",get(export_csv))
         .route("/api/purge",post(purge)).with_state(a.clone()).layer(middleware::from_fn_with_state(a.clone(),security));
     println!("Dashboard: http://127.0.0.1:{}",a.cfg.port);
+    if mode == crate::access::Mode::Website {
+        #[cfg(windows)]
+        {
+            #[link(name="kernel32")]
+            extern "system" { fn FreeConsole() -> i32; }
+            // Release only this process's console after a successful local bind.
+            unsafe { FreeConsole(); }
+        }
+    }
     axum::serve(listener,app).await?;
     Ok(())
 }

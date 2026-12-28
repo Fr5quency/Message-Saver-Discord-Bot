@@ -2,6 +2,8 @@
 # true archives new text in all visible server channels, including future ones.
 # false keeps the V2 channel list and member opt-in requirement.
 archive_all_servers = false
+# Direct messages sent to the bot require a separate sender opt-in.
+save_dms = false
 retention_days = 7
 port = 8787
 

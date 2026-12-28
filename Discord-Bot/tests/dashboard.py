@@ -17,7 +17,7 @@ def respond(route):
     if path == '/api/stats':
         return route.fulfill(json=dict(count=0 if erased else 51, bots=[dict(slot=1, name='Example', state='Connected', saved_this_run=51, errors=0)], retention_days=7, channels=1, archive_all_servers=(w == 390)))
     if path == '/api/messages':
-        msgs = [dict(created=1777777777, guild='100', channel='200', author='300', content='Hello <b>text</b>', bot='400')]
+        msgs = [dict(created=1777777777, guild='100', channel='200', guild_name='Sample server', channel_name='general', author='300', content='Hello <b>text</b>', bot='400')]
         return route.fulfill(json={'rows': [] if erased or args.get('q') == ['missing'] else msgs, 'more': args.get('offset') == ['0'] and (not erased)})
     if path.startswith('/api/export/'):
         return route.fulfill(body='[]' if path.endswith('json') else 'id,content')
@@ -45,6 +45,9 @@ with sync_playwright() as pw:
         expect(L('#count')).to_have_text('51')
         expect(L('#channels')).to_have_text('All servers' if w == 390 else '1 opt-in channel')
         expect(L('#messages')).to_contain_text('<b>text</b>')
+        for value in ['Sample server', 'ID: 100', '#general', 'ID: 200']:
+            expect(L('#messages')).to_contain_text(value)
+        assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
         L('#next').click()
         expect(L('#page')).to_have_text('Page 2')
         L('#prev').click()

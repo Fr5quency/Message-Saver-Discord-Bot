@@ -21,8 +21,23 @@ function lock() {
 }
 function row(tbody, values, contentIndex = -1) {
   const tr = document.createElement('tr');
-  values.forEach((value,i) => { const td=document.createElement('td'); td.textContent=String(value); if(i===contentIndex) td.className='content'; tr.append(td); });
+  values.forEach((value,i) => { const td=document.createElement('td'); if(value instanceof Node) td.append(value); else td.textContent=String(value); if(i===contentIndex) td.className='content'; tr.append(td); });
   tbody.append(tr);
+}
+function label(text, cls) {
+  const span = document.createElement('span');
+  span.className = cls;
+  span.textContent = text;
+  return span;
+}
+function locationCell(m) {
+  const fragment = document.createDocumentFragment();
+  const direct = m.guild === 'DM';
+  fragment.append(label(direct ? 'Direct messages' : m.guild_name || 'Unknown server','place'));
+  if (!direct) fragment.append(document.createTextNode('ID: '+m.guild));
+  fragment.append(label((direct ? '' : '#')+(m.channel_name || 'Unknown channel'),'place channel'));
+  fragment.append(document.createTextNode('ID: '+m.channel));
+  return fragment;
 }
 async function stats() {
   const g=generation;
@@ -31,7 +46,7 @@ async function stats() {
   $('count').textContent=data.count; $('botCount').textContent=data.bots.length;
   $('retention').textContent=data.retention_days; $('channels').textContent=data.archive_all_servers ? 'All servers' : `${data.channels} opt-in channel${data.channels===1?'':'s'}`;
   $('bots').replaceChildren();
-  data.bots.forEach(b=>row($('bots'),[`${b.name} (#${b.slot})`,b.state,b.saved_this_run,b.errors]));
+  data.bots.forEach(b=>row($('bots'),[`${b.name} (#${b.slot})`,label(b.state,'status'+(b.state==='Connected'?' online':'')),b.saved_this_run,b.errors]));
 }
 function params(paged=true) { return new URLSearchParams({...filters,...(paged?{offset:String(offset)}:{})}); }
 async function messages() {
@@ -39,7 +54,7 @@ async function messages() {
   const data=await (await api(`/api/messages?${params()}`)).json();
   if(g!==generation||s!==searchGeneration)return;
   $('messages').replaceChildren();
-  data.rows.forEach(m=>row($('messages'),[new Date(m.created*1000).toISOString(),`${m.guild} / ${m.channel}`,m.author,m.content,m.bot],3));
+  data.rows.forEach(m=>row($('messages'),[new Date(m.created*1000).toISOString().slice(0,19).replace('T',' '),locationCell(m),m.author,m.content,m.bot],3));
   if(!data.rows.length)row($('messages'),['No matching records','','','','']);
   $('page').textContent=`Page ${Math.floor(offset/50)+1}`;
   $('prev').disabled=offset===0; $('next').disabled=!data.more||offset>=100000;

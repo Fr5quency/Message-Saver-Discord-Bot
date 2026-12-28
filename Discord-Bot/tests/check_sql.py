@@ -6,7 +6,7 @@ sc=re.search(r'const SCHEMA: &str = "(.*?)";',s,re.S).group(1)
 c=sqlite3.connect(':memory:'); c.executescript(sc)
 queries=re.findall(r'(?:execute|prepare|query_row)\("(.*?)"',s,re.S)
 def q(prefix): return next(x for x in queries if x.startswith(prefix))
-cons=q('INSERT INTO consent'); ins=q('INSERT OR IGNORE INTO messages'); delete=q('DELETE FROM messages WHERE guild=?1 AND channel=?2 AND author=?3 AND'); edit=q('UPDATE messages SET content'); tomb=q('INSERT OR IGNORE INTO removed'); rem=q('DELETE FROM messages WHERE guild=?1 AND channel=?2 AND id'); search=q('SELECT id,guild,channel,author,content,created,edited,bot'); purge=q('UPDATE consent SET active=0'); ttl=q('DELETE FROM messages WHERE created');
+cons=q('INSERT INTO consent'); ins=q('INSERT OR IGNORE INTO messages'); delete=q('DELETE FROM messages WHERE guild=?1 AND channel=?2 AND author=?3 AND'); edit=q('UPDATE messages SET content'); tomb=q('INSERT OR IGNORE INTO removed'); rem=q('DELETE FROM messages WHERE guild=?1 AND channel=?2 AND id'); search=next(x for x in queries if 'ORDER BY created DESC' in x); purge=q('UPDATE consent SET active=0'); ttl=q('DELETE FROM messages WHERE created');
 row=('10','1','2','3','hello',100,100,'4',0,False)
 assert c.execute(ins,row).rowcount==0
 assert c.execute(cons,('1','2','3','9',True,98)).rowcount==1

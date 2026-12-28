@@ -1,3 +1,5 @@
+mod access;
+mod logs;
 mod bot;
 mod config;
 mod dashboard;
@@ -10,16 +12,25 @@ use tokio::{sync::RwLock,task::JoinSet};
 #[tokio::main]
 async fn main() -> Result<()> {
     let (cfg,secrets)=config::Config::load()?;
+    let mode=access::Mode::choose()?;
+    secrets.check(mode)?;
+    if mode.files() { access::login(&secrets.terminal)?; }
+    let access=access::Access::new(mode);
     let cfg=Arc::new(cfg);
     std::fs::create_dir_all("data").context("Create private data directory")?;
-    let db=database::Db::open("data/archive.sqlite")?;
+    let db=database::Db::configured("data/archive.sqlite",access.clone(),"Logs".into())?;
     db.cleanup((*cfg).clone()).await?;
     if cfg.archive_all_servers {
         println!("Automatic archiving is ON for all visible server channels. Announce it in each server. Members can use !archive-optout.");
-    } else if cfg.channels.is_empty() { println!("No channels enabled: nothing will be archived."); }
+    } else if cfg.channels.is_empty() { println!("No server channels enabled."); }
     let statuses: bot::Statuses=Arc::new(RwLock::new((1..=secrets.tokens.len()).map(|slot|bot::BotStatus{slot,id:String::new(),name:format!("Bot {slot}"),state:"Starting".into(),saved_this_run:0,errors:0}).collect()));
     let mut tasks=JoinSet::new();
-    tasks.spawn(dashboard::serve(db.clone(),cfg.clone(),statuses.clone(),secrets.dashboard));
+    if mode.files() {
+        tasks.spawn(access.monitor(secrets.terminal,statuses.clone()));
+    }
+    if mode.web() {
+        tasks.spawn(dashboard::serve(db.clone(),cfg.clone(),statuses.clone(),secrets.dashboard,mode));
+    }
     for (slot,token) in secrets.tokens.into_iter().enumerate() {
         let (db,cfg,statuses)=(db.clone(),cfg.clone(),statuses.clone());
         tasks.spawn(async move {bot::run(token,slot,db,cfg,statuses).await;Ok(())});
