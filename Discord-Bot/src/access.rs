@@ -1,14 +1,14 @@
-use anyhow::{bail, Context, Result};
+use anyhow::{bail, Result};
 use std::{io::{self, Write}, sync::{Arc, Mutex}, time::{Duration, Instant}};
-use subtle::ConstantTimeEq;
+use crate::vault;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Mode { Terminal, Website, Both }
+pub enum Mode { Terminal, Website, Both, Viewer }
 impl Mode {
     pub fn choose() -> Result<Self> {
         loop {
-            println!("\nMessage Saver 2.2V\n  1  Terminal + Logs folder\n  2  Website only\n  3  Both");
-            print!("Choose 1, 2 or 3: ");
+            println!("\nMessage Saver 2.2V\n  1  Terminal + Logs folder\n  2  Website only\n  3  Both\n  4  Open protected logs");
+            print!("Choose 1, 2, 3 or 4: ");
             io::stdout().flush()?;
             let mut choice = String::new();
             if io::stdin().read_line(&mut choice)? == 0 {
@@ -18,7 +18,8 @@ impl Mode {
                 "1" => return Ok(Self::Terminal),
                 "2" => return Ok(Self::Website),
                 "3" => return Ok(Self::Both),
-                _ => println!("Please enter a number from 1 to 3."),
+                "4" => return Ok(Self::Viewer),
+                _ => println!("Please enter a number from 1 to 4."),
             }
         }
     }
@@ -26,26 +27,17 @@ impl Mode {
     pub fn files(self) -> bool { self != Self::Website }
 }
 
-pub fn login(secret: &str) -> Result<()> {
-    loop {
-        let input = rpassword::prompt_password("Terminal token (hidden): ")
-            .context("Open an interactive terminal to unlock the archive")?;
-        if bool::from(input.as_bytes().ct_eq(secret.as_bytes())) { return Ok(()); }
-        eprintln!("Incorrect terminal token. Try again.");
-        std::thread::sleep(Duration::from_secs(1));
-    }
-}
-
 const HOUR: Duration = Duration::from_secs(3600);
 
 #[derive(Clone)]
 pub struct Access {
     pub mode: Mode,
+    pub key: Option<vault::Key>,
     until: Arc<Mutex<Option<Instant>>>,
 }
 impl Access {
     pub fn new(mode: Mode) -> Self {
-        Self { mode, until: Arc::new(Mutex::new(None)) }
+        Self { mode, key:None, until: Arc::new(Mutex::new(None)) }
     }
     pub fn connected(&self) {
         if self.mode.files() {
@@ -65,7 +57,7 @@ impl Access {
             // A detached reader lets Ctrl+C stop the service even at a password prompt.
             let (send,recv) = tokio::sync::oneshot::channel();
             let key = token.clone();
-            std::thread::spawn(move || { let _ = send.send(login(&key)); });
+            std::thread::spawn(move || { let _ = send.send(vault::login(&key).map(|_|())); });
             let result = recv.await;
             execute!(io::stdout(), LeaveAlternateScreen)?;
             result??;

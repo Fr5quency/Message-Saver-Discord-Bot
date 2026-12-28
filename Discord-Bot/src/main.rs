@@ -1,3 +1,5 @@
+mod vault;
+mod viewer;
 mod access;
 mod logs;
 mod bot;
@@ -11,11 +13,16 @@ use tokio::{sync::RwLock,task::JoinSet};
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    let (cfg,secrets)=config::Config::load()?;
+    if std::env::args().nth(1).as_deref()==Some("--logs") {
+        dotenvy::from_path(".env").context("Open the installed setup folder first")?;
+        return viewer::browse(&std::env::var("TERMINAL_TOKEN")?);
+    }
+    let (cfg,mut secrets)=config::Config::load()?;
     let mode=access::Mode::choose()?;
     secrets.check(mode)?;
-    if mode.files() { access::login(&secrets.terminal)?; }
-    let access=access::Access::new(mode);
+    if mode==access::Mode::Viewer { return viewer::browse(&secrets.terminal); }
+    let mut access=access::Access::new(mode);
+    if mode.files() { access.key=Some(vault::enroll(&mut secrets)?); }
     let cfg=Arc::new(cfg);
     std::fs::create_dir_all("data").context("Create private data directory")?;
     let db=database::Db::configured("data/archive.sqlite",access.clone(),"Logs".into())?;

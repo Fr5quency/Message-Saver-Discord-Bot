@@ -12,7 +12,7 @@ fn component(name: &str, id: &str) -> String {
     let clean=clean.trim_matches([' ','.']);
     format!("{} (ID {})",if clean.is_empty() {"Unknown"} else {clean},id)
 }
-fn checked_dir(path: &Path) -> Result<()> {
+pub fn checked_dir(path: &Path) -> Result<()> {
     if let Ok(meta)=fs::symlink_metadata(path) {
         ensure!(meta.is_dir() && !meta.file_type().is_symlink(),"Unsafe log folder");
         #[cfg(windows)] {
@@ -66,14 +66,15 @@ pub fn remember(db:&Connection,root:&Path,m:&MessageRow)->Result<()> {
 fn file(db:&Connection,root:&Path,g:&str,c:&str,id:&str)->Result<PathBuf> {
     ensure!(valid_id(id),"Invalid message ID");
     let (gn,cn)=names(db,g,c)?;
-    Ok(folder(root,g,c,&gn,&cn)?.join(format!("{id}.txt")))
+    Ok(folder(root,g,c,&gn,&cn)?.join(format!("{id}.txt.locked")))
 }
-pub fn write(db:&Connection,root:&Path,m:&MessageRow)->Result<()> {
+pub fn write(db:&Connection,root:&Path,m:&MessageRow,key:&crate::vault::Key)->Result<()> {
     let path=file(db,root,&m.guild,&m.channel,&m.id)?;
     let parent=path.parent().unwrap();
     fs::create_dir_all(parent)?;
     let mut tmp=tempfile::NamedTempFile::new_in(parent)?;
-    writeln!(tmp,"Message ID: {}\nAuthor ID: {}\nBot ID: {}\nSent (Unix): {}\nEdited (Unix): {}\n\n{}",m.id,m.author,m.bot,m.created,m.edited,m.content)?;
+    let plain=format!("Message ID: {}\nAuthor ID: {}\nBot ID: {}\nSent (Unix): {}\nEdited (Unix): {}\n\n{}",m.id,m.author,m.bot,m.created,m.edited,m.content);
+    tmp.write_all(&crate::vault::seal(key,&m.id,plain.as_bytes())?)?;
     tmp.flush()?;
     tmp.persist(path)?;
     Ok(())

@@ -68,7 +68,7 @@ impl EventHandler for Handler {
         s.state = "Connected".into();
         self.db.access.connected();
         if self.db.access.unlocked() {
-            println!("Bot #{} Connected: {:?}", self.slot+1, s.name);
+            let _ = std::io::Write::write_fmt(&mut std::io::stdout(),format_args!("Bot #{} Connected: {:?}\n", self.slot+1, s.name));
         }
     }
     async fn shard_stage_update(&self, _: Context, event: ShardStageUpdateEvent) {

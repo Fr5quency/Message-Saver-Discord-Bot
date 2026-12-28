@@ -1,4 +1,4 @@
-use crate::{access::{Access,Mode},config::Config,logs};
+use crate::{access::Access,config::Config,logs};
 use std::path::PathBuf;
 use anyhow::{anyhow, Result};
 use rusqlite::{params, Connection, Row};
@@ -72,7 +72,7 @@ CREATE TABLE IF NOT EXISTS removed (
 impl Db {
     #[cfg(test)]
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
-        Self::configured(path,Access::new(Mode::Website),"Logs".into())
+        Self::configured(path,Access::new(crate::access::Mode::Website),"Logs".into())
     }
     pub fn configured(path:impl AsRef<Path>, access:Access, root:PathBuf)->Result<Self> {
         let conn = Connection::open(path)?;
@@ -133,7 +133,7 @@ impl Db {
             logs::remember(&tx,&root,&m)?;
             if access.mode.files() {
                 tx.execute("INSERT INTO log_files(id,guild,channel) VALUES(?1,?2,?3)",params![m.id,m.guild,m.channel])?;
-                logs::write(&tx,&root,&m)?;
+                logs::write(&tx,&root,&m,access.key.as_ref().ok_or_else(||anyhow!("Missing log key"))?)?;
             }
             tx.commit()?;
             if access.mode.files() && access.unlocked() {
@@ -145,6 +145,7 @@ impl Db {
 
     pub async fn edit(&self, guild: String, channel: String, id: String, content: String, edited: i64) -> Result<()> {
         let root=self.root.clone();
+        let key=self.access.key.clone();
         self.run(move |c| {
             let tx=c.transaction()?;
             let changed=tx.execute("UPDATE messages SET content=?4,edited=?5 WHERE guild=?1 AND channel=?2 AND id=?3 AND edited<=?5 AND content<>''",params![guild,channel,id,content,edited])?;
@@ -156,7 +157,12 @@ impl Db {
                     m.content=content;
                     m.edited=edited;
                     if changed==0 {tx.execute("UPDATE messages SET edited=?2 WHERE id=?1",params![id,edited])?;}
-                    logs::write(&tx,&root,&m)?;
+                    if let Some(key)=key {
+                        logs::write(&tx,&root,&m,&key)?;
+                    } else {
+                        // A website-only session cannot re-encrypt an older copy. Remove stale text.
+                        tx.execute("UPDATE log_files SET deleted=1 WHERE id=?1",[&id])?;
+                    }
                 }
             }
             tx.commit()?;
@@ -251,7 +257,17 @@ fn read_row(r: &Row<'_>) -> rusqlite::Result<MessageRow> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::Channel;
+    use crate::{config::Channel,access::Mode};
+    fn unlocked(mode:Mode)->Access {
+        let mut a=Access::new(mode);
+        a.key=Some(crate::vault::register("sample-test-secret").unwrap().1);
+        a
+    }
+    fn read_log(db:&Db,path:&Path)->String {
+        let data=std::fs::read(path).unwrap();
+        assert!(!data.windows(5).any(|w| w==b"hello"));
+        String::from_utf8(crate::vault::open(db.access.key.as_ref().unwrap(),"31",&data).unwrap()).unwrap()
+    }
     fn cfg() -> Config { Config { save_dms:false,archive_all_servers:false,retention_days:7,port:8787,channels:vec![Channel{guild:"1".into(),channel:"2".into()}] } }
     fn message(id:&str,created:i64) -> MessageRow { MessageRow{id:id.into(),guild:"1".into(),channel:"2".into(),author:"3".into(),content:"hello".into(),created,edited:created,bot:"4".into(),guild_name:"Server".into(),channel_name:"general".into()} }
     async fn consent(db:&Db,ts:i64,active:bool,id:&str) { db.consent("1".into(),"2".into(),"3".into(),id.into(),ts,active).await.unwrap(); }
@@ -347,27 +363,27 @@ mod tests {
     async fn terminal_index_and_file_lifecycle() {
         let tmp=tempfile::tempdir().unwrap();
         let root=tmp.path().join("Logs");
-        let db=Db::configured(":memory:",Access::new(Mode::Terminal),root.clone()).unwrap();
+        let db=Db::configured(":memory:",unlocked(Mode::Terminal),root.clone()).unwrap();
         let ts=now();
         assert!(db.insert(message("31",ts),0,true).await.unwrap());
-        let file=root.join("Server (ID 1)/general (ID 2)/31.txt");
-        assert!(std::fs::read_to_string(&file).unwrap().contains("hello"));
+        let file=root.join("Server (ID 1)/general (ID 2)/31.txt.locked");
+        assert!(read_log(&db,&file).contains("hello"));
         db.edit("1".into(),"2".into(),"31".into(),"updated".into(),ts+1).await.unwrap();
-        assert!(std::fs::read_to_string(&file).unwrap().contains("updated"));
+        assert!(read_log(&db,&file).contains("updated"));
         assert_eq!(db.count(0).await.unwrap(),0);
         let mut renamed=message("32",ts);
         renamed.guild_name="New".into();
         renamed.channel_name="chat".into();
         db.insert(renamed,0,true).await.unwrap();
         let moved=root.join("New (ID 1)/chat (ID 2)");
-        assert!(moved.join("31.txt").exists() && !file.exists());
+        assert!(moved.join("31.txt.locked").exists() && !file.exists());
         consent(&db,ts+2,false,"33").await;
-        assert!(!moved.join("31.txt").exists() && !moved.join("32.txt").exists());
+        assert!(!moved.join("31.txt.locked").exists() && !moved.join("32.txt.locked").exists());
     }
     #[tokio::test]
     async fn direct_messages_need_consent_even_in_both_mode() {
         let tmp=tempfile::tempdir().unwrap();
-        let db=Db::configured(":memory:",Access::new(Mode::Both),tmp.path().into()).unwrap();
+        let db=Db::configured(":memory:",unlocked(Mode::Both),tmp.path().into()).unwrap();
         let ts=now();
         let mut m=message("40",ts);
         m.guild="DM".into();
@@ -375,7 +391,7 @@ mod tests {
         assert!(!db.insert(m.clone(),0,true).await.unwrap());
         db.consent("DM".into(),"2".into(),"3".into(),"39".into(),ts-2,true).await.unwrap();
         assert!(db.insert(m,0,false).await.unwrap());
-        let path=tmp.path().join("Direct Messages/general (ID 2)/40.txt");
+        let path=tmp.path().join("Direct Messages/general (ID 2)/40.txt.locked");
         assert!(path.exists());
         let rows=db.list(Filter::default(),50,0).await.unwrap();
         assert_eq!(rows[0].channel_name,"general");

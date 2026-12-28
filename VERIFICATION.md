@@ -1,22 +1,16 @@
-# V2.1 verification
+# Verifying Message Saver 2.2V
 
-The [Actions runs](https://github.com/Fr5quency/Message-Saver-Discord-Bot/actions/workflows/rust.yml) show the results for each build. Both platforms test the original opt-in rules and automatic mode with synthetic data, including duplicate delivery, opt-outs, retention and purge across servers.
+[GitHub Actions](https://github.com/Fr5quency/Message-Saver-Discord-Bot/actions/workflows/rust.yml) runs Windows and Linux builds, unit tests, SQL checks and Clippy. Chrome exercises the dashboard using synthetic data at desktop and mobile widths. It checks authentication, server and channel labels, DM labels, filters, pagination, downloads, purge and locking.
 
-- Both platforms run the SQLite checks, validate JavaScript syntax and run Cargo checks, unit tests and Clippy.
-- Windows builds the optimized bot and NSIS package, installs it silently in a temporary directory, compares the installed binary against the original and tests startup with blank credentials. A second installation checks that local settings survive.
-- Chrome runs the dashboard with sample API responses at desktop and mobile sizes. It checks login, paging, search, clearing filters, both downloads, purge and locking.
-- Linux runs the shell installer from an isolated home directory. It downloads the pinned source revision, runs the Rust tests, builds the optimized application and checks configuration preservation and startup without credentials.
+The Windows job creates an NSIS installer, compares the installed executable with the build, checks blank credentials and default settings, and tests a reinstall. Linux runs the installer in an isolated home folder and checks the installed build and configuration. Unit tests simulate an expired terminal session and use temporary directories for file operations.
 
-## Manual checks for a private test server
+## Live checks for a private test environment
 
-These checks require a real Discord bot and consenting participants. They are outside the automated build.
+The following checks require a separate test installation and authorized participants.
 
-1. In default mode, confirm a private message, an excluded channel and messages before opt-in produce no archived text.
-2. Run `!archive-info` and `!archive-optin` in the approved channel. Wait for the next second. Send a test message and check that the dashboard shows it once, even with two bots.
-3. Verify edit, delete, opt-out, dashboard purge and restart. Confirm opting out removes earlier messages and blocks new ones until opt-in.
-4. Test dashboard authentication, filters, exports and reconnection. Delete the test exports.
-5. Check installation separately on a physical Android device. Linux checks alone do not verify Termux.
-
-## Automatic mode in test servers
-
-Use a separate test installation with approval and notice in both servers. In `config.toml`, set `archive_all_servers = true` above any channel blocks, restart and check the dashboard shows **All servers**. Confirm the bot activity and `!archive-info` disclose the mode. Send sample text from a member and bot in each server without an opt-in. Check a new channel, a channel the bot cannot view and a DM. Only authorized, visible server text should appear. Test edit, deletion, opt-out, restart and dashboard purge. Confirm a subsequent opt-in restores saving only in its own channel. Returning to an empty channel list with automatic mode off clears test messages.
+1. Stop other copies. Try each startup choice. Verify terminal-only mode has no listening dashboard and website-only mode produces no new log files.
+2. Test two bots in one channel. Check both bot names and confirm only one saved record per message. Rename a channel and post again to check the folder and dashboard labels.
+3. Try selected channels and automatic server archiving. Test an inaccessible channel. Use sample text to check edits, deletions, opt-outs and author purge.
+4. With DM saving off, send a DM and confirm no storage. Enable it, restart and send another. Confirm the notice comes before opt-in. Reply with `!archive-optin`, wait two seconds and send a sample. Verify `!archive-optout` removes it.
+5. In Both mode, keep the bot connected for an hour. Confirm the previous screen is hidden and new text stays hidden. Verify background saves continue, the dashboard remains unlocked and an incorrect token cannot restore the previous view.
+6. Test separately on a physical Android device. Linux checks do not establish Termux compatibility.

@@ -93,8 +93,8 @@ jobs:
       github.event_name == 'push' &&
       github.repository == 'Fr5quency/Message-Saver-Discord-Bot' &&
       github.ref == 'refs/heads/main' &&
-      github.event.before == '9bec4ea48c18215d364c4e6df1e4e0ae022dee0d' &&
-      github.event.head_commit.message == 'Package Message Saver 2.1V for Windows and Termux with automatic archiving'
+      github.event.before == '31a7923d0283915e9be211b13650148c78c760f3' &&
+      github.event.head_commit.message == 'Package Message Saver 2.2V for Windows and Termux with terminal and website modes'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -104,12 +104,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Publish the two tested files as Release 2.1V
+      - name: Publish the two tested files as Release 2.2V
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          tag=MessageSaver2.1V
+          tag=MessageSaver2.2V
           gh run download "$GITHUB_RUN_ID" -n MessageSaverBot-Windows -D dist
           gh run download "$GITHUB_RUN_ID" -n MessageSaverBot-Termux-Linux -D dist
           cmp setup-termux.sh dist/setup-termux.sh
@@ -120,28 +120,5 @@ jobs:
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
           sha256sum dist/*
           gh release create "$tag" dist/MessageSaverBot-Setup.exe dist/setup-termux.sh \
-            --title 'Release 2.1V — Message Saver Bot' --target "$GITHUB_SHA" \
+            --title 'Release 2.2V — Message Saver Bot' --target "$GITHUB_SHA" \
             --notes-file RELEASE-NOTES.md --latest
-      - name: Link the previous release to the new installers
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          old="repos/$GITHUB_REPOSITORY/releases/501341692"
-          gh api "$old" > "$RUNNER_TEMP/old.json"
-          python3 - "$RUNNER_TEMP/old.json" "$RUNNER_TEMP/note.json" <<'PY'
-          import hashlib, json, sys
-          from pathlib import Path
-          old = json.loads(Path(sys.argv[1]).read_text())
-          expected = "c38689de5b62146afc5de4dd47acc94ed0a14e391a4d3bb493a34236d94d2f3d"
-          if old["tag_name"] != "MessageSaver2.0V" or hashlib.sha256(old["body"].encode()).hexdigest() != expected:
-              raise SystemExit("Previous release changed. Leave it intact.")
-          note = ("> **Update** — [Download 2.1V for automatic server archiving]"
-                  "(https://github.com/Fr5quency/Message-Saver-Discord-Bot/releases/tag/MessageSaver2.1V). "
-                  "The 2.0V installers below use channel lists and opt-ins. "
-                  "After upgrading, put `archive_all_servers = true` at the top of `config.toml` "
-                  "to save new text across all visible server channels with authorization and notice.\n\n")
-          Path(sys.argv[2]).write_text(json.dumps({"body": note + old["body"]}))
-          PY
-          gh api --method PATCH "$old" --input "$RUNNER_TEMP/note.json" --silent
-          test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = MessageSaver2.1V

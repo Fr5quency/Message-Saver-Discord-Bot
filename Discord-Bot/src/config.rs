@@ -92,19 +92,13 @@ mod tests {
     }
 }
 
+pub fn valid_secret(s:&str)->bool {
+    (32..=128).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_alphanumeric() || b==b'-' || b==b'_')
+}
 impl Secrets {
     pub fn check(&self, mode: crate::access::Mode) -> Result<()> {
-        for (name,secret,needed) in [
-            ("DASHBOARD_TOKEN", &self.dashboard, mode.web()),
-            ("TERMINAL_TOKEN", &self.terminal, mode.files()),
-        ] {
-            if !needed { continue; }
-            if !(32..=128).contains(&secret.len()) || !secret.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
-                bail!("Set {name} in .env to 32–128 letters, digits, '-' or '_'.");
-            }
-            if self.tokens.contains(secret) || self.dashboard == self.terminal {
-                bail!("Use different tokens for Discord, terminal and dashboard.");
-            }
+        if mode.web() && (!valid_secret(&self.dashboard) || self.tokens.contains(&self.dashboard)) {
+            bail!("Set a separate DASHBOARD_TOKEN in .env with 32–128 letters, digits, '-' or '_'.");
         }
         Ok(())
     }

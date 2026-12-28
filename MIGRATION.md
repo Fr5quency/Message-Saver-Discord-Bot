@@ -1,19 +1,10 @@
-# Updating from 2.0V to 2.1V
+# Upgrade to 2.2V
 
-1. Stop the bot with Ctrl+C. Keep any permitted backup of your archive private and encrypted.
-2. Install [2.1V](https://github.com/Fr5quency/Message-Saver-Discord-Bot/releases/tag/MessageSaver2.1V) in the same folder. Both installers preserve your existing `.env` and `config.toml`. The older executable cannot read the new switch.
-3. For automatic saving in every visible server channel, get approval and notify members in all affected servers. Add `archive_all_servers = true` near the top of `config.toml` before any `[[channels]]`. The channel list is ignored in this mode. To keep V2.0 behavior, leave the setting out or set it to false.
-4. Restart the bot and check **Archive scope** in the dashboard. In automatic mode it reads **All servers**. Existing opt-outs still apply. No DM or history import is enabled.
+1. Stop every active copy before replacing files. Preserve any authorized backup privately on encrypted storage.
+2. Install the new build in the existing folder. Your `.env`, `config.toml` and data stay in place. Compare the updated example files with your existing settings.
+3. Follow the [token setup](README.md#2-set-up-your-bot-and-tokens) for Terminal or Both. Website-only users can keep their current dashboard token. For first-time terminal enrollment, leave TERMINAL_TOKEN blank. Back up .env privately after the verifier is created. Existing plaintext files are not encrypted retroactively.
+4. Keep `archive_all_servers = true` for automatic server archiving. Changing it to false removes stored server messages outside your selected channel list on restart, including all server messages if the list is empty.
+5. To offer DM saving, add `save_dms = true` above the first channel block. Each sender must opt in after receiving the notice. Leave it off to skip DMs.
+6. Start the bot and select 1, 2 or 3. Website records from previous versions keep their IDs and gain names when new messages arrive. Modes apply to new messages. Old messages are not copied into another output.
 
-**Before switching back**, check the channel list. On restart, opt-in mode removes unlisted messages. An empty list clears all saved messages. See the [setup guide](README.md) for details.
-
-## Moving from V1 to V2
-
-1. Stop the V1 process. Keep any authorized backups private. V2 does not import old logs.
-2. Install V2 in its own directory. See [the setup guide](README.md).
-3. Move official bot tokens into the local `.env` file as a comma-separated list. Remove the old `token.txt` when finished. If a token was exposed, reset it in the Discord Developer Portal.
-4. Generate a separate dashboard secret. Keep the database and both configuration files out of Git.
-5. Choose a mode in [the setup guide](README.md). Use `archive_all_servers = true` above all channel blocks for automatic server text archiving with administrator approval and member notice. The default requires a channel list and opt-ins.
-6. Start V2, open the dashboard and follow the [test checklist](VERIFICATION.md). Remove old logs and exports when no longer authorized.
-
-V2 no longer records private messages, member activity, attachments, embeds, audit events or edit history. In opt-in mode, removing a channel clears its messages and active permissions on restart. Opt-outs remain in effect.
+Moving from 1.1V? Use the official bot tokens in `.env`, separated by commas. Do not upload old logs or `token.txt`. Rotate any exposed tokens. There is no automatic import of older logs.

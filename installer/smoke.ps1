@@ -16,6 +16,9 @@ Install-MessageSaver
 if (!(Select-String -Path (Join-Path $dest 'config.toml') -Pattern '^archive_all_servers = false$')) {
     throw 'Automatic archiving must be off on a fresh install'
 }
+if (!(Select-String -Path (Join-Path $dest 'config.toml') -Pattern '^save_dms = false$')) {
+    throw 'DM saving must default to off'
+}
 $installed = Join-Path $dest 'discord_client.exe'
 $built = Join-Path $PSScriptRoot '..\Discord-Bot\target\release\discord_client.exe'
 if ((Get-FileHash $installed).Hash -ne (Get-FileHash $built).Hash) {
