@@ -14,7 +14,7 @@ trap 'rm -rf -- "$work"' EXIT
 if [[ $# -gt 0 ]]; then
   root="$1"
 else
-  revision="12bbbc6911d86e950541e26d5ad8333953362651"
+  revision="e129f7fec4e03ede5f1f366a681f97a94daeab74"
   root="$work/source"
   mkdir "$root"
   printf '%s\n' 'Downloading Message Saver V2 source from Fr5quency on GitHub...'
