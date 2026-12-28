@@ -15,6 +15,8 @@ pub struct Config {
     pub retention_days: u32,
     pub port: u16,
     #[serde(default)]
+    pub archive_all_servers: bool,
+    #[serde(default)]
     pub channels: Vec<Channel>,
 }
 
@@ -63,6 +65,27 @@ impl Config {
     }
 
     pub fn allowed(&self, guild: &str, channel: &str) -> bool {
-        self.channels.iter().any(|c| c.guild == guild && c.channel == channel)
+        self.archive_all_servers || self.channels.iter().any(|c| c.guild == guild && c.channel == channel)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn existing_settings_and_all_servers() {
+        let old = "port = 8787\nretention_days = 7\n[[channels]]\nguild = '1'\nchannel = '2'";
+        let cfg: Config = toml::from_str(old).unwrap();
+        assert!(!cfg.archive_all_servers);
+        assert!(cfg.allowed("1","2"));
+        assert!(!cfg.allowed("9","2"));
+        let template: Config = toml::from_str(include_str!("../config.example.toml")).unwrap();
+        assert!(!template.allowed("1","2"));
+        let all: Config = toml::from_str("archive_all_servers = true\nport = 8787\nretention_days = 7").unwrap();
+        all.validate().unwrap();
+        assert!(all.channels.is_empty());
+        assert!(all.allowed("1","2") && all.allowed("3","4"));
+        assert!(toml::from_str::<Config>(&format!("{old}\narchive_all_servers = true")).is_err());
     }
 }

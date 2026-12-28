@@ -14,7 +14,9 @@ async fn main() -> Result<()> {
     std::fs::create_dir_all("data").context("Create private data directory")?;
     let db=database::Db::open("data/archive.sqlite")?;
     db.cleanup((*cfg).clone()).await?;
-    if cfg.channels.is_empty() { println!("No channels enabled: nothing will be archived."); }
+    if cfg.archive_all_servers {
+        println!("Automatic archiving is ON for all visible server channels. Announce it in each server. Members can use !archive-optout.");
+    } else if cfg.channels.is_empty() { println!("No channels enabled: nothing will be archived."); }
     let statuses: bot::Statuses=Arc::new(RwLock::new((1..=secrets.tokens.len()).map(|slot|bot::BotStatus{slot,id:String::new(),name:format!("Bot {slot}"),state:"Starting".into(),saved_this_run:0,errors:0}).collect()));
     let mut tasks=JoinSet::new();
     tasks.spawn(dashboard::serve(db.clone(),cfg.clone(),statuses.clone(),secrets.dashboard));

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Message Saver V2 for Android (Termux) and Linux
-# With no arguments, fetch the exact Rust source used in the 2.0V release.
+# With no arguments, fetch the pinned source revision for this build.
 # To use a trusted local checkout, run bash setup-termux.sh /path/to/repo
 set -euo pipefail
 umask 077
@@ -55,6 +55,6 @@ exec ./discord_client
 START
 install -m 700 -- "$work/start-bot.sh" "$dest/start-bot.sh"
 printf '\nInstalled to %s\n' "$dest"
-printf '%s\n' 'Edit .env and config.toml locally before starting. Use only voluntary, disclosed archive channels. No DMs are collected.'
+printf '%s\n' 'Edit .env and config.toml locally before starting. Get permission and disclose archiving in each server before use. No DMs are collected.'
 printf 'Start with: bash %q\n' "$dest/start-bot.sh"
 printf '%s\n' 'Dashboard (same device): http://127.0.0.1:8787'

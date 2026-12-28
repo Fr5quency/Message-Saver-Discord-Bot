@@ -51,7 +51,7 @@ async fn security(State(a): State<App>, req: Request, next: Next) -> Response {
 async fn stats(State(a): State<App>) -> ApiResult {
     let count = a.db.count(cutoff(&a)).await.map_err(internal)?;
     let bots = a.statuses.read().await.clone();
-    Ok(Json(json!({"count":count,"bots":bots,"retention_days":a.cfg.retention_days,"channels":a.cfg.channels.len()})).into_response())
+    Ok(Json(json!({"count":count,"bots":bots,"retention_days":a.cfg.retention_days,"channels":a.cfg.channels.len(),"archive_all_servers":a.cfg.archive_all_servers})).into_response())
 }
 async fn messages(State(a): State<App>,Query(f): Query<Filter>) -> ApiResult {
     validate(&f)?;

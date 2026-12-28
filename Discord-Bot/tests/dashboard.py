@@ -15,7 +15,7 @@ def respond(route):
     if req.headers.get('authorization') != 'Bearer test':
         return route.fulfill(status=401, body='Invalid dashboard token')
     if path == '/api/stats':
-        return route.fulfill(json=dict(count=0 if erased else 51, bots=[dict(slot=1, name='Example', state='Connected', saved_this_run=51, errors=0)], retention_days=7, channels=1))
+        return route.fulfill(json=dict(count=0 if erased else 51, bots=[dict(slot=1, name='Example', state='Connected', saved_this_run=51, errors=0)], retention_days=7, channels=1, archive_all_servers=(w == 390)))
     if path == '/api/messages':
         msgs = [dict(created=1777777777, guild='100', channel='200', author='300', content='Hello <b>text</b>', bot='400')]
         return route.fulfill(json={'rows': [] if erased or args.get('q') == ['missing'] else msgs, 'more': args.get('offset') == ['0'] and (not erased)})
@@ -43,6 +43,7 @@ with sync_playwright() as pw:
             if val == 'wrong':
                 expect(L('#notice')).to_contain_text('Invalid')
         expect(L('#count')).to_have_text('51')
+        expect(L('#channels')).to_have_text('All servers' if w == 390 else '1 opt-in channel')
         expect(L('#messages')).to_contain_text('<b>text</b>')
         L('#next').click()
         expect(L('#page')).to_have_text('Page 2')

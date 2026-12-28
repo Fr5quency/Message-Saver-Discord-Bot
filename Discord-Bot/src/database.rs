@@ -42,6 +42,9 @@ CREATE TABLE IF NOT EXISTS consent (
  command_id TEXT NOT NULL, active INTEGER NOT NULL, since INTEGER NOT NULL,
  PRIMARY KEY(guild,channel,author)
 );
+CREATE TABLE IF NOT EXISTS purged_authors (
+ author TEXT PRIMARY KEY, through_time INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS messages (
  id TEXT PRIMARY KEY, guild TEXT NOT NULL, channel TEXT NOT NULL,
  author TEXT NOT NULL, content TEXT NOT NULL, created INTEGER NOT NULL,
@@ -92,11 +95,16 @@ impl Db {
         }).await
     }
 
-    pub async fn insert(&self, m: MessageRow, cutoff: i64) -> Result<bool> {
+    pub async fn insert(&self, m: MessageRow, cutoff: i64, automatic: bool) -> Result<bool> {
         self.run(move |c| Ok(c.execute("INSERT OR IGNORE INTO messages SELECT ?1,?2,?3,?4,?5,?6,?7,?8
-            WHERE ?6>=?9 AND EXISTS(SELECT 1 FROM consent WHERE guild=?2 AND channel=?3 AND author=?4 AND active=1 AND since<?6)
+            WHERE ?6>=?9 AND COALESCE(
+                (SELECT active=1 AND since<?6 AND since>COALESCE(
+                    (SELECT through_time FROM purged_authors WHERE author=?4), -1)
+                 FROM consent WHERE guild=?2 AND channel=?3 AND author=?4),
+                ?10 AND NOT EXISTS(SELECT 1 FROM purged_authors WHERE author=?4)
+            )
             AND NOT EXISTS(SELECT 1 FROM removed WHERE id=?1)",
-            params![m.id,m.guild,m.channel,m.author,m.content,m.created,m.edited,m.bot,cutoff])? > 0)).await
+            params![m.id,m.guild,m.channel,m.author,m.content,m.created,m.edited,m.bot,cutoff,automatic])? > 0)).await
     }
 
     pub async fn edit(&self, guild: String, channel: String, id: String, content: String, edited: i64) -> Result<()> {
@@ -124,16 +132,21 @@ impl Db {
             let cutoff = now() - i64::from(cfg.retention_days)*86400;
             tx.execute("DELETE FROM messages WHERE created<?1", [cutoff])?;
             tx.execute("DELETE FROM removed WHERE created<?1", [cutoff])?;
-            // Purge data for channels removed from the allowlist.
+            // Automatic mode includes every channel. Retention still applies.
+            if cfg.archive_all_servers {
+                tx.commit()?;
+                return Ok(());
+            }
+            // Remember opt-outs even if the operator changes modes later.
             let scopes: Vec<(String,String)> = {
-                let mut s = tx.prepare("SELECT guild,channel FROM consent UNION SELECT guild,channel FROM messages")?;
+                let mut s = tx.prepare("SELECT guild,channel FROM consent WHERE active=1 UNION SELECT guild,channel FROM messages")?;
                 let rows = s.query_map([], |r| Ok((r.get(0)?,r.get(1)?)))?;
                 rows.collect::<rusqlite::Result<_>>()?
             };
             for (guild,channel) in scopes {
                 if !cfg.allowed(&guild,&channel) {
                     tx.execute("DELETE FROM messages WHERE guild=?1 AND channel=?2",params![guild,channel])?;
-                    tx.execute("DELETE FROM consent WHERE guild=?1 AND channel=?2",params![guild,channel])?;
+                    tx.execute("DELETE FROM consent WHERE guild=?1 AND channel=?2 AND active=1",params![guild,channel])?;
                 }
             }
             tx.commit()?;
@@ -145,8 +158,10 @@ impl Db {
         self.run(move |c| {
             let tx = c.transaction()?;
             let n = tx.execute("DELETE FROM messages WHERE author=?1", [&author])?;
-            // Remove permission as well; new explicit opt-in required.
-            tx.execute("UPDATE consent SET active=0,since=?2+1 WHERE author=?1",params![author,now()])?;
+            // Block new automatic inserts even in channels without a consent row.
+            let ts = now();
+            tx.execute("INSERT OR REPLACE INTO purged_authors VALUES(?1,?2)",params![author,ts])?;
+            tx.execute("UPDATE consent SET active=0,since=?2+1 WHERE author=?1",params![author,ts])?;
             tx.commit()?;
             Ok(n)
         }).await
@@ -176,28 +191,28 @@ fn read_row(r: &Row<'_>) -> rusqlite::Result<MessageRow> {
 mod tests {
     use super::*;
     use crate::config::Channel;
-    fn cfg() -> Config { Config { retention_days:7,port:8787,channels:vec![Channel{guild:"1".into(),channel:"2".into()}] } }
+    fn cfg() -> Config { Config { archive_all_servers:false,retention_days:7,port:8787,channels:vec![Channel{guild:"1".into(),channel:"2".into()}] } }
     fn message(id:&str,created:i64) -> MessageRow { MessageRow{id:id.into(),guild:"1".into(),channel:"2".into(),author:"3".into(),content:"hello".into(),created,edited:created,bot:"4".into()} }
     async fn consent(db:&Db,ts:i64,active:bool,id:&str) { db.consent("1".into(),"2".into(),"3".into(),id.into(),ts,active).await.unwrap(); }
     #[tokio::test]
     async fn opt_in_dedup_and_revoke() {
         let db=Db::open(":memory:").unwrap(); let ts=now();
-        assert!(!db.insert(message("10",ts),0).await.unwrap());
+        assert!(!db.insert(message("10",ts),0,false).await.unwrap());
         consent(&db,ts-2,true,"9").await;
-        assert!(db.insert(message("10",ts),0).await.unwrap());
-        assert!(!db.insert(message("10",ts),0).await.unwrap());
+        assert!(db.insert(message("10",ts),0,false).await.unwrap());
+        assert!(!db.insert(message("10",ts),0,false).await.unwrap());
         assert_eq!(db.count(0).await.unwrap(),1);
         consent(&db,ts+1,false,"11").await;
         assert_eq!(db.count(0).await.unwrap(),0);
-        assert!(!db.insert(message("12",ts+2),0).await.unwrap());
+        assert!(!db.insert(message("12",ts+2),0,false).await.unwrap());
     }
     #[tokio::test]
     async fn delete_before_insert_and_latest_edit() {
         let db=Db::open(":memory:").unwrap(); let ts=now();
         consent(&db,ts-2,true,"9").await;
         db.remove("1".into(),"2".into(),vec!["10".into()]).await.unwrap();
-        assert!(!db.insert(message("10",ts),0).await.unwrap());
-        assert!(db.insert(message("11",ts),0).await.unwrap());
+        assert!(!db.insert(message("10",ts),0,false).await.unwrap());
+        assert!(db.insert(message("11",ts),0,false).await.unwrap());
         db.edit("1".into(),"2".into(),"11".into(),"new".into(),ts+2).await.unwrap();
         db.edit("1".into(),"2".into(),"11".into(),"stale".into(),ts+1).await.unwrap();
         let rows=db.list(Filter{q:"new".into(),..Filter::default()},50,0).await.unwrap();
@@ -207,19 +222,63 @@ mod tests {
     async fn expiry_and_scope_cleanup() {
         let db=Db::open(":memory:").unwrap(); let ts=now();
         consent(&db,ts-9*86400,true,"9").await;
-        assert!(db.insert(message("10",ts-8*86400),0).await.unwrap());
-        assert!(db.insert(message("11",ts),0).await.unwrap());
+        assert!(db.insert(message("10",ts-8*86400),0,false).await.unwrap());
+        assert!(db.insert(message("11",ts),0,false).await.unwrap());
         db.cleanup(cfg()).await.unwrap(); assert_eq!(db.count(0).await.unwrap(),1);
         let mut empty=cfg();empty.channels.clear();db.cleanup(empty).await.unwrap();
         assert_eq!(db.count(0).await.unwrap(),0);
-        assert!(!db.insert(message("12",ts+1),0).await.unwrap());
+        assert!(!db.insert(message("12",ts+1),0,false).await.unwrap());
     }
     #[tokio::test]
     async fn operator_purge_revokes() {
         let db=Db::open(":memory:").unwrap();let ts=now();
         consent(&db,ts-2,true,"9").await;
-        assert!(db.insert(message("10",ts),0).await.unwrap());
+        assert!(db.insert(message("10",ts),0,false).await.unwrap());
         assert_eq!(db.purge_author("3".into()).await.unwrap(),1);
-        assert!(!db.insert(message("12",ts+2),0).await.unwrap());
+        assert!(!db.insert(message("12",ts+2),0,false).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn automatic_archive_respects_scope_optouts_deletions_and_retention() {
+        let db = Db::open(":memory:").unwrap();
+        let ts = now();
+        let mut all = cfg();
+        all.archive_all_servers = true;
+        all.channels.clear();
+        let mut second = message("12",ts);
+        second.guild = "5".into();
+        second.channel = "6".into();
+        assert!(db.insert(message("10",ts),0,true).await.unwrap());
+        assert!(!db.insert(message("10",ts),0,true).await.unwrap());
+        assert!(db.insert(second,0,true).await.unwrap());
+        assert!(!db.insert(message("13",ts-8*86400),ts-7*86400,true).await.unwrap());
+        assert!(db.insert(message("14",ts-8*86400),0,true).await.unwrap());
+        db.cleanup(all.clone()).await.unwrap();
+        assert_eq!(db.count(0).await.unwrap(),2);
+        consent(&db,ts+1,false,"15").await;
+        assert_eq!(db.count(0).await.unwrap(),1);
+        assert!(!db.insert(message("16",ts+2),0,true).await.unwrap());
+        db.remove("5".into(),"6".into(),vec!["12".into()]).await.unwrap();
+        assert_eq!(db.count(0).await.unwrap(),0);
+        all.archive_all_servers=false;
+        db.cleanup(all).await.unwrap();
+        assert!(!db.insert(message("17",ts+3),0,true).await.unwrap());
+        consent(&db,ts+4,true,"18").await;
+        assert!(db.insert(message("19",ts+5),0,true).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn dashboard_purge_blocks_automatic_saving_across_servers() {
+        let db = Db::open(":memory:").unwrap();
+        assert!(db.insert(message("20",now()),0,true).await.unwrap());
+        assert_eq!(db.purge_author("3".into()).await.unwrap(),1);
+        let ts = now();
+        assert!(!db.insert(message("21",ts+1),0,true).await.unwrap());
+        consent(&db,ts+2,true,"22").await;
+        assert!(db.insert(message("23",ts+3),0,true).await.unwrap());
+        let mut other = message("24",ts+3);
+        other.guild = "5".into();
+        other.channel = "6".into();
+        assert!(!db.insert(other,0,true).await.unwrap());
     }
 }

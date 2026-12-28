@@ -38,8 +38,6 @@ jobs:
         if: runner.os == 'Linux'
         working-directory: .
         shell: bash
-        env:
-          PREVIOUS_COMMIT: ${{ github.event.before }}
         run: |
           set -euo pipefail
           bash -n setup-termux.sh
@@ -50,11 +48,7 @@ jobs:
           dest="$HOME/.local/share/message-saver-bot"
           mkdir -p "$dest"
           echo '# preserve test' > "$dest/.env"
-          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/v2-development && "$PREVIOUS_COMMIT" == "f63491667a4532d77d426e23b1e083903f41022c" ]]; then
-            bash setup-termux.sh
-          else
-            bash setup-termux.sh .
-          fi
+          bash setup-termux.sh
           test -x "$dest/discord_client"
           test -x "$dest/start-bot.sh"
           cmp Discord-Bot/config.example.toml "$dest/config.toml"

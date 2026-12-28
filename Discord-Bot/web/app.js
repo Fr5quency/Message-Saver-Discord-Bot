@@ -29,7 +29,7 @@ async function stats() {
   const data=await (await api('/api/stats')).json();
   if(g!==generation)return;
   $('count').textContent=data.count; $('botCount').textContent=data.bots.length;
-  $('retention').textContent=data.retention_days; $('channels').textContent=data.channels;
+  $('retention').textContent=data.retention_days; $('channels').textContent=data.archive_all_servers ? 'All servers' : `${data.channels} opt-in channel${data.channels===1?'':'s'}`;
   $('bots').replaceChildren();
   data.bots.forEach(b=>row($('bots'),[`${b.name} (#${b.slot})`,b.state,b.saved_this_run,b.errors]));
 }
@@ -61,6 +61,6 @@ async function download(format) {
 }
 ['json','csv'].forEach(format=>$(format).addEventListener('click',()=>download(format).catch(report)));
 $('purgeForm').addEventListener('submit',async e=>{
-  e.preventDefault(); const author=$('author').value.trim(); if(!confirm('Delete this author’s archived messages and revoke consent?'))return;
+  e.preventDefault(); const author=$('author').value.trim(); if(!confirm('Delete this author’s messages and stop saving their posts across all servers?'))return;
   try {const g=generation;const result=await (await api('/api/purge',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({author})})).json();if(g!==generation)return; $('author').value=''; offset=0; notify(`Removed ${result.removed} records.`); await Promise.all([messages(),stats()]);}catch(e){report(e);}
 });

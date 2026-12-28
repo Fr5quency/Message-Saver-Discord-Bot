@@ -1,6 +1,6 @@
 use crate::{config::Config, database::{now, Db, MessageRow}};
 use serde::Serialize;
-use serenity::{all::{ChannelId, GuildId, MessageId, MessageUpdateEvent, Ready, ShardStageUpdateEvent}, async_trait, model::channel::Message, prelude::*};
+use serenity::{all::{ActivityData, ChannelId, GuildId, MessageId, MessageUpdateEvent, Ready, ShardStageUpdateEvent}, async_trait, model::channel::Message, prelude::*};
 use std::{sync::Arc, time::Duration};
 use tokio::sync::RwLock;
 
@@ -14,6 +14,23 @@ pub struct BotStatus {
     pub errors: u64,
 }
 pub type Statuses = Arc<RwLock<Vec<BotStatus>>>;
+
+#[derive(Debug, PartialEq)]
+enum Source {
+    Member,
+    Automated,
+}
+
+fn source(cfg: &Config, guild: Option<GuildId>, channel: ChannelId, automated: bool) -> Option<(GuildId, Source)> {
+    let guild = guild?;
+    if !cfg.allowed(&guild.to_string(), &channel.to_string()) {
+        return None;
+    }
+    if automated {
+        return cfg.archive_all_servers.then_some((guild, Source::Automated));
+    }
+    Some((guild, Source::Member))
+}
 
 struct Handler {
     db: Db,
@@ -40,7 +57,10 @@ impl Handler {
 
 #[async_trait]
 impl EventHandler for Handler {
-    async fn ready(&self, _: Context, ready: Ready) {
+    async fn ready(&self, ctx: Context, ready: Ready) {
+        if self.cfg.archive_all_servers {
+            ctx.set_activity(Some(ActivityData::watching("Archiving server text | !archive-info")));
+        }
         let mut s = self.statuses.write().await;
         let s = &mut s[self.slot];
         s.name = ready.user.name.clone();
@@ -52,16 +72,24 @@ impl EventHandler for Handler {
         self.state(format!("{:?}",event.new)).await;
     }
     async fn message(&self, ctx: Context, msg: Message) {
-        let Some(guild) = msg.guild_id else { return; };
+        let automated = msg.author.bot || msg.webhook_id.is_some();
+        let Some((guild, sender)) = source(&self.cfg, msg.guild_id, msg.channel_id, automated) else { return; };
         let (g,c) = (guild.to_string(),msg.channel_id.to_string());
-        if !self.cfg.allowed(&g,&c) || msg.author.bot || msg.webhook_id.is_some() { return; }
+        let automatic = self.cfg.archive_all_servers;
         let content = msg.content.trim();
         let author = msg.author.id.to_string();
         let id = msg.id.to_string();
         let created = msg.timestamp.unix_timestamp();
-        match content {
+        // Automated posts can be archived, but must never run commands.
+        let command = if sender == Source::Member { content } else { "" };
+        match command {
             "!archive-info" => {
-                let notice = format!("Voluntary text archive: only messages after !archive-optin in this channel are saved locally with your user ID for up to {} days. The operator can search and export them. No DMs, files, or old message versions are stored. !archive-optout removes your archived messages here and stops future archiving. Only opt in if you agree.", self.cfg.retention_days);
+                let scope = if automatic {
+                    "Automatic text archive is ON in all server channels visible to this bot, including bot posts."
+                } else {
+                    "This channel archives text only after you use !archive-optin."
+                };
+                let notice = format!("{scope} The operator can search and export text and user IDs. Local retention is {} days. No DMs or files. !archive-optout clears your saved messages here and stops saving new ones in this channel. !archive-optin resumes. Ask the operator about exports.", self.cfg.retention_days);
                 if msg.channel_id.say(&ctx.http,notice).await.is_err() { self.failed().await; }
                 return;
             }
@@ -83,7 +111,7 @@ impl EventHandler for Handler {
                     let text = format!("Pong! REST: {}ms", start.elapsed().as_millis());
                     let _ = reply.edit(&ctx.http,serenity::builder::EditMessage::new().content(text)).await;
                 }
-                return;
+                if !automatic { return; }
             }
             _ => {}
         }
@@ -91,7 +119,7 @@ impl EventHandler for Handler {
         let bot = self.statuses.read().await[self.slot].id.clone();
         if bot.is_empty() { return; }
         let m = MessageRow { id,guild:g,channel:c,author,content:msg.content,created,edited:created,bot };
-        match self.db.insert(m,now()-i64::from(self.cfg.retention_days)*86400).await {
+        match self.db.insert(m,now()-i64::from(self.cfg.retention_days)*86400,automatic).await {
             Ok(true) => self.statuses.write().await[self.slot].saved_this_run += 1,
             Ok(false) => {},
             Err(_) => self.failed().await,
@@ -136,5 +164,25 @@ pub async fn run(token: String, slot: usize, db: Db, cfg: Arc<Config>, statuses:
         }
         tokio::time::sleep(Duration::from_secs(delay)).await;
         delay = (delay*2).min(300);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn routes_only_visible_guild_events_and_identifies_automated_posts() {
+        let mut cfg: Config = toml::from_str("port=8787\nretention_days=7\n[[channels]]\nguild='1'\nchannel='2'").unwrap();
+        let guild = Some(GuildId::new(1));
+        let channel = ChannelId::new(2);
+        assert_eq!(source(&cfg, guild, channel, false), Some((GuildId::new(1),Source::Member)));
+        assert_eq!(source(&cfg, guild, channel, true), None);
+        assert_eq!(source(&cfg, guild, ChannelId::new(3), false), None);
+        cfg.archive_all_servers = true;
+        assert_eq!(source(&cfg, None, channel, false), None);
+        assert_eq!(source(&cfg, None, channel, true), None);
+        assert_eq!(source(&cfg, Some(GuildId::new(8)), ChannelId::new(9), false), Some((GuildId::new(8),Source::Member)));
+        assert_eq!(source(&cfg, guild, ChannelId::new(3), true), Some((GuildId::new(1),Source::Automated)));
     }
 }
