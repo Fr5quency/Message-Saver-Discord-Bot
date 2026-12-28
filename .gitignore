@@ -1,0 +1,14 @@
+.env
+.env.*
+!.env.example
+**/target/
+**/data/
+**/logs/
+**/Logs/
+**/token.txt
+**/config.toml
+*.sqlite
+*.sqlite-*
+*.db
+*.db-*
+/installer/MessageSaverBot-Setup.exe

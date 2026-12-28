@@ -1,0 +1,55 @@
+name: Rust checks and installer build
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: Discord-Bot
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: python tests/check_sql.py
+      - run: node --check web/app.js
+      - run: cargo check --all-targets
+      - run: cargo test
+      - run: cargo clippy --all-targets
+      - run: cargo build --release
+      - name: Check shell installer syntax
+        if: runner.os == 'Linux'
+        run: bash -n ../setup-termux.sh
+      - name: Build Windows installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        working-directory: installer
+        run: |
+          choco install nsis --yes --no-progress
+          if ($LASTEXITCODE -ne 0) { throw 'NSIS installation failed' }
+          $compiler = Join-Path ${env:ProgramFiles(x86)} 'NSIS\makensis.exe'
+          if (!(Test-Path $compiler)) { throw 'NSIS compiler not found' }
+          & $compiler windows.nsi
+          if ($LASTEXITCODE -ne 0) { throw 'Installer compilation failed' }
+          if (!(Test-Path 'MessageSaverBot-Setup.exe')) { throw 'Installer missing' }
+      - name: Upload Windows installer
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: MessageSaverBot-Windows
+          path: installer/MessageSaverBot-Setup.exe
+          if-no-files-found: error
+      - name: Upload shell installer
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: MessageSaverBot-Termux-Linux
+          path: setup-termux.sh
+          if-no-files-found: error

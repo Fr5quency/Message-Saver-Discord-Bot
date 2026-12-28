@@ -1,0 +1,8 @@
+# Copy to config.toml. No channels are enabled by default.
+# Use only dedicated, disclosed, voluntary archive channels you administer.
+retention_days = 7
+port = 8787
+# Add a separate block for each permitted channel; IDs are quoted strings.
+# [[channels]]
+# guild = "YOUR_SERVER_ID"
+# channel = "YOUR_CHANNEL_ID"

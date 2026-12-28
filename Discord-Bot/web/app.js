@@ -1,0 +1,66 @@
+'use strict';
+const $ = id => document.getElementById(id);
+let token = '', offset = 0, filters = {}, generation = 0, searchGeneration = 0, timer = null;
+const notify = text => { $('notice').textContent = text; };
+async function api(path, options = {}) {
+  const g = generation;
+  const r = await fetch(path, {...options, cache:'no-store', headers:{Authorization:`Bearer ${token}`, ...(options.headers || {})}});
+  if (g !== generation) throw new Error('Session changed');
+  if (r.status === 401) { lock(); throw new Error('Invalid dashboard token'); }
+  if (!r.ok) throw new Error(await r.text() || `HTTP ${r.status}`);
+  return r;
+}
+function lock() {
+  generation++; searchGeneration++; token = ''; offset = 0; filters = {};
+  clearInterval(timer); timer = null;
+  $('workspace').hidden = true; $('login').hidden = false; $('logout').hidden = true;
+  $('token').value = ''; $('messages').replaceChildren(); $('bots').replaceChildren();
+  ['count','botCount','retention','channels'].forEach(id => $(id).textContent='—');
+  ['q','guild','channel','bot','author'].forEach(id => $(id).value='');
+  notify('Dashboard locked.');
+}
+function row(tbody, values, contentIndex = -1) {
+  const tr = document.createElement('tr');
+  values.forEach((value,i) => { const td=document.createElement('td'); td.textContent=String(value); if(i===contentIndex) td.className='content'; tr.append(td); });
+  tbody.append(tr);
+}
+async function stats() {
+  const g=generation;
+  const data=await (await api('/api/stats')).json();
+  if(g!==generation)return;
+  $('count').textContent=data.count; $('botCount').textContent=data.bots.length;
+  $('retention').textContent=data.retention_days; $('channels').textContent=data.channels;
+  $('bots').replaceChildren();
+  data.bots.forEach(b=>row($('bots'),[`${b.name} (#${b.slot})`,b.state,b.saved_this_run,b.errors]));
+}
+function params(paged=true) { return new URLSearchParams({...filters,...(paged?{offset:String(offset)}:{})}); }
+async function messages() {
+  const g=generation, s=++searchGeneration;
+  const data=await (await api(`/api/messages?${params()}`)).json();
+  if(g!==generation||s!==searchGeneration)return;
+  $('messages').replaceChildren();
+  data.rows.forEach(m=>row($('messages'),[new Date(m.created*1000).toISOString(),`${m.guild} / ${m.channel}`,m.author,m.content,m.bot],3));
+  if(!data.rows.length)row($('messages'),['No matching records','','','','']);
+  $('page').textContent=`Page ${Math.floor(offset/50)+1}`;
+  $('prev').disabled=offset===0; $('next').disabled=!data.more||offset>=100000;
+}
+const report=e=>{if(e.message!=='Session changed')notify(e.message);};
+$('loginForm').addEventListener('submit',async e=>{
+  e.preventDefault(); generation++; token=$('token').value; $('token').value='';
+  try { await stats(); $('login').hidden=true; $('workspace').hidden=false; $('logout').hidden=false; notify(''); await messages(); clearInterval(timer); timer=setInterval(()=>stats().catch(report),5000); }
+  catch(e){report(e);}
+});
+$('logout').addEventListener('click',lock);
+$('filters').addEventListener('submit',e=>{e.preventDefault(); filters=Object.fromEntries(['q','guild','channel','bot'].map(k=>[k,$(k).value.trim()])); offset=0; messages().catch(report);});
+$('reset').addEventListener('click',()=>{ $('filters').reset(); filters={}; offset=0; messages().catch(report); });
+$('prev').addEventListener('click',()=>{offset=Math.max(0,offset-50);messages().catch(report);});
+$('next').addEventListener('click',()=>{offset+=50;messages().catch(report);});
+async function download(format) {
+  const g=generation; const blob=await (await api(`/api/export/${format}?${params(false)}`)).blob(); if(g!==generation)return;
+  const url=URL.createObjectURL(blob); const a=document.createElement('a'); a.href=url; a.download=`archive.${format}`; a.click(); setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+['json','csv'].forEach(format=>$(format).addEventListener('click',()=>download(format).catch(report)));
+$('purgeForm').addEventListener('submit',async e=>{
+  e.preventDefault(); const author=$('author').value.trim(); if(!confirm('Delete this author’s archived messages and revoke consent?'))return;
+  try {const g=generation;const result=await (await api('/api/purge',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({author})})).json();if(g!==generation)return; $('author').value=''; offset=0; notify(`Removed ${result.removed} records.`); await Promise.all([messages(),stats()]);}catch(e){report(e);}
+});
