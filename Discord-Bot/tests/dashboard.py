@@ -15,7 +15,7 @@ def respond(route):
     if req.headers.get('authorization') != 'Bearer test':
         return route.fulfill(status=401, body='Invalid dashboard token')
     if path == '/api/stats':
-        return route.fulfill(json=dict(update=update, count=0 if erased else 51, bots=[dict(slot=1, name='Example', state='Connected', saved_this_run=51, errors=0)], retention_days=7, channels=1, archive_all_servers=(w == 390)))
+        return route.fulfill(json=dict(update=update, count=0 if erased else 51, bots=[dict(slot=1, name='Example', id='400', state='Connected', saved_this_run=51, errors=0)], retention_days=7, channels=1, archive_all_servers=(w == 390)))
     if path == '/api/update' and req.method == 'POST':
         decision=req.post_data_json
         assert decision['version']=='2.3.0'
@@ -23,9 +23,10 @@ def respond(route):
         update=dict(version='2.3.0',state='preparing' if w==390 else 'ignored')
         return route.fulfill(json=update)
     if path == '/api/messages':
-        msgs = [dict(created=1777777777, guild='100', channel='200', guild_name='Sample server', channel_name='general', author='300', content='Hello <b>text</b>', bot='400')]
-        msgs.append(dict(created=1777777778,guild='DM',channel='901',channel_name='Reader',author='902',content='Voluntary test',bot='400'))
-        return route.fulfill(json={'rows': [] if erased or args.get('q') == ['missing'] else msgs, 'more': args.get('offset') == ['0'] and (not erased)})
+        msgs = [dict(created=1777777777, guild='100', channel='200', guild_name='Sample server', channel_name='general', author='300', author_name='delta.user', bot_name='Example', content='Hello <b>text</b>', bot='400')]
+        msgs.append(dict(created=1777777778,guild='DM',channel='901',channel_name='Reader',author='902',author_name='<b>Reader</b>',bot_name='OtherBot',content='Voluntary test',bot='400'))
+        msgs.append(dict(created=1777777779,guild='100',channel='200',author='303',content='Legacy',bot='404'))
+        return route.fulfill(json={'rows':  [] if erased or args.get('q') == ['missing'] else msgs, 'more': args.get('offset') == ['0'] and (not erased)})
     if path.startswith('/api/export/'):
         return route.fulfill(body='[]' if path.endswith('json') else 'id,content')
     if path == '/api/purge' and req.method == 'POST' and (req.post_data_json == dict(author='300')):
@@ -56,6 +57,16 @@ with sync_playwright() as pw:
         for value in ['Sample server', 'ID: 100', '#general', 'ID: 200', 'Direct messages','Reader','ID: 901']:
             expect(L('#messages')).to_contain_text(value)
         assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
+        first=L('#messages tr').first
+        expect(first.locator('td').nth(2)).to_contain_text('delta.user')
+        expect(first.locator('td').nth(2)).to_contain_text('ID: 300')
+        expect(first.locator('td').nth(4)).to_contain_text('Example')
+        expect(first.locator('td').nth(4)).to_contain_text('ID: 400')
+        expect(L('#bots')).to_contain_text('ID: 400')
+        expect(L('#messages')).to_contain_text('<b>Reader</b>')
+        expect(L('#messages b')).to_have_count(0)
+        expect(L('#messages tr').last.locator('td').nth(2)).to_have_text('ID: 303')
+        expect(L('#messages tr').last.locator('td').nth(4)).to_have_text('ID: 404')
         L('#next').click()
         expect(L('#page')).to_have_text('Page 2')
         L('#prev').click()

@@ -1,8 +1,12 @@
-# Verifying Message Saver 2.2.2V
+# Verifying Message Saver 2.2.3V
 
 [GitHub Actions](https://github.com/Fr5quency/Message-Saver-Discord-Bot/actions/workflows/rust.yml) runs Windows and Linux builds, unit tests, SQL checks and Clippy. Chrome exercises the dashboard using synthetic data at desktop and mobile widths. It checks authentication, server and channel labels, DM labels, filters, pagination, downloads, purge and locking.
 
 The Windows job creates an NSIS installer, compares the installed executable with the build, checks blank credentials and default settings, and tests a reinstall. Linux runs the installer in an isolated home folder and checks the installed build and configuration. Unit tests simulate an expired terminal session and check terminal-only indexing, encrypted file edits and deletions, DM consent, and rejection of wrong tokens and altered data.
+
+## Username and file checks
+
+Use an authorized test account with a server nickname different from its username. Save two messages in Both mode and verify the server and channel ID folders, the two username and message ID filenames, and both usernames and IDs on the dashboard. Check an older numeric file in the same folder. Try clicking and using Enter. Rename the channel, edit a message and then opt out. Confirm both files and their username records disappear. Run these checks with synthetic data only.
 
 ## Updater tests
 

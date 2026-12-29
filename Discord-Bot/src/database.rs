@@ -21,6 +21,8 @@ pub struct MessageRow {
     pub guild: String,
     pub channel: String,
     pub author: String,
+    pub author_name: String,
+    pub bot_name: String,
     pub content: String,
     pub created: i64,
     pub edited: i64,
@@ -61,6 +63,17 @@ CREATE INDEX IF NOT EXISTS msg_scope ON messages(guild,channel,author);
 CREATE TABLE IF NOT EXISTS server_names(id TEXT PRIMARY KEY,name TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS channel_names(id TEXT PRIMARY KEY,name TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS log_files(id TEXT PRIMARY KEY,guild TEXT,channel TEXT,deleted INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS message_names(
+ id TEXT PRIMARY KEY, author_name TEXT NOT NULL, bot_name TEXT NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS drop_web_names AFTER DELETE ON messages
+ WHEN NOT EXISTS(SELECT 1 FROM log_files WHERE id=OLD.id) BEGIN
+ DELETE FROM message_names WHERE id=OLD.id;
+END;
+CREATE TRIGGER IF NOT EXISTS drop_log_names AFTER DELETE ON log_files
+ WHEN NOT EXISTS(SELECT 1 FROM messages WHERE id=OLD.id) BEGIN
+ DELETE FROM message_names WHERE id=OLD.id;
+END;
 CREATE INDEX IF NOT EXISTS queued_logs ON log_files(deleted);
 CREATE TRIGGER IF NOT EXISTS remove_log AFTER DELETE ON messages BEGIN
  UPDATE log_files SET deleted=1 WHERE id=OLD.id;
@@ -131,6 +144,10 @@ impl Db {
             AND NOT EXISTS(SELECT 1 FROM removed WHERE id=?1)",
             params![m.id,m.guild,m.channel,m.author,text,m.created,m.edited,m.bot,cutoff,automatic && m.guild!="DM"])? > 0;
             if !saved { return Ok(false); }
+            // Snapshot usernames only after consent, scope and deduplication checks.
+            // Keep them until both the database row and any queued log file are gone.
+            tx.execute("INSERT INTO message_names(id,author_name,bot_name) VALUES(?1,?2,?3)",
+                params![m.id,m.author_name,m.bot_name])?;
             logs::remember(&tx,&root,&m)?;
             if access.mode.files() {
                 tx.execute("INSERT INTO log_files(id,guild,channel) VALUES(?1,?2,?3)",params![m.id,m.guild,m.channel])?;
@@ -151,7 +168,10 @@ impl Db {
             let tx=c.transaction()?;
             let changed=tx.execute("UPDATE messages SET content=?4,edited=?5 WHERE guild=?1 AND channel=?2 AND id=?3 AND edited<=?5 AND content<>''",params![guild,channel,id,content,edited])?;
             if logs::tracked(&tx,&id)? {
-                let mut rows=tx.prepare("SELECT id,guild,channel,author,content,created,edited,bot,'','' FROM messages WHERE guild=?1 AND channel=?2 AND id=?3 AND edited<=?4")?;
+                let mut rows=tx.prepare("SELECT id,guild,channel,author,content,created,edited,bot,'','',
+                    COALESCE((SELECT author_name FROM message_names WHERE id=messages.id),''),
+                    COALESCE((SELECT bot_name FROM message_names WHERE id=messages.id),'')
+                    FROM messages WHERE guild=?1 AND channel=?2 AND id=?3 AND edited<=?4")?;
                 let mut found=rows.query_map(params![guild,channel,id,edited],read_row)?;
                 if let Some(row)=found.next() {
                     let mut m=row?;
@@ -237,7 +257,9 @@ impl Db {
         self.run(move |c| {
             let mut s = c.prepare("SELECT id,guild,channel,author,content,created,edited,bot,
                 COALESCE((SELECT name FROM server_names WHERE id=messages.guild),'Unknown server'),
-                COALESCE((SELECT name FROM channel_names WHERE id=messages.channel),'Unknown channel')
+                COALESCE((SELECT name FROM channel_names WHERE id=messages.channel),'Unknown channel'),
+                COALESCE((SELECT author_name FROM message_names WHERE id=messages.id),''),
+                COALESCE((SELECT bot_name FROM message_names WHERE id=messages.id),'')
                 FROM messages WHERE content<>'' AND created>=?1 AND (?2='' OR instr(lower(content),lower(?2))>0)
                 AND (?3='' OR guild=?3) AND (?4='' OR channel=?4) AND (?5='' OR bot=?5)
                 ORDER BY created DESC,id DESC LIMIT ?6 OFFSET ?7")?;
@@ -252,7 +274,7 @@ impl Db {
 }
 
 fn read_row(r: &Row<'_>) -> rusqlite::Result<MessageRow> {
-    Ok(MessageRow { id:r.get(0)?,guild:r.get(1)?,channel:r.get(2)?,author:r.get(3)?,content:r.get(4)?,created:r.get(5)?,edited:r.get(6)?,bot:r.get(7)?,guild_name:r.get(8)?,channel_name:r.get(9)? })
+    Ok(MessageRow { id:r.get(0)?,guild:r.get(1)?,channel:r.get(2)?,author:r.get(3)?,content:r.get(4)?,created:r.get(5)?,edited:r.get(6)?,bot:r.get(7)?,guild_name:r.get(8)?,channel_name:r.get(9)?,author_name:r.get(10)?,bot_name:r.get(11)? })
 }
 
 #[cfg(test)]
@@ -270,7 +292,7 @@ mod tests {
         String::from_utf8(crate::vault::open(db.access.key.as_ref().unwrap(),"31",&data).unwrap()).unwrap()
     }
     fn cfg() -> Config { Config { save_dms:false,archive_all_servers:false,retention_days:7,port:8787,channels:vec![Channel{guild:"1".into(),channel:"2".into()}] } }
-    fn message(id:&str,created:i64) -> MessageRow { MessageRow{id:id.into(),guild:"1".into(),channel:"2".into(),author:"3".into(),content:"hello".into(),created,edited:created,bot:"4".into(),guild_name:"Server".into(),channel_name:"general".into()} }
+    fn message(id:&str,created:i64) -> MessageRow { MessageRow{id:id.into(),guild:"1".into(),channel:"2".into(),author:"3".into(),author_name:"delta".into(),bot_name:"Recorder".into(),content:"hello".into(),created,edited:created,bot:"4".into(),guild_name:"Server".into(),channel_name:"general".into()} }
     async fn consent(db:&Db,ts:i64,active:bool,id:&str) { db.consent("1".into(),"2".into(),"3".into(),id.into(),ts,active).await.unwrap(); }
     #[tokio::test]
     async fn opt_in_dedup_and_revoke() {
@@ -367,7 +389,7 @@ mod tests {
         let db=Db::configured(":memory:",unlocked(Mode::Terminal),root.clone()).unwrap();
         let ts=now();
         assert!(db.insert(message("31",ts),0,true).await.unwrap());
-        let file=root.join("Server (ID 1)/general (ID 2)/31.txt.locked");
+        let file=root.join("Server (1)/general (2)/delta (31).txt.locked");
         assert!(read_log(&db,&file).contains("hello"));
         db.edit("1".into(),"2".into(),"31".into(),"updated".into(),ts+1).await.unwrap();
         assert!(read_log(&db,&file).contains("updated"));
@@ -376,10 +398,10 @@ mod tests {
         renamed.guild_name="New".into();
         renamed.channel_name="chat".into();
         db.insert(renamed,0,true).await.unwrap();
-        let moved=root.join("New (ID 1)/chat (ID 2)");
-        assert!(moved.join("31.txt.locked").exists() && !file.exists());
+        let moved=root.join("New (1)/chat (2)");
+        assert!(moved.join("delta (31).txt.locked").exists() && !file.exists());
         consent(&db,ts+2,false,"33").await;
-        assert!(!moved.join("31.txt.locked").exists() && !moved.join("32.txt.locked").exists());
+        assert!(!moved.join("delta (31).txt.locked").exists() && !moved.join("delta (32).txt.locked").exists());
     }
     #[tokio::test]
     async fn direct_messages_need_consent_even_in_both_mode() {
@@ -392,12 +414,68 @@ mod tests {
         assert!(!db.insert(m.clone(),0,true).await.unwrap());
         db.consent("DM".into(),"2".into(),"3".into(),"39".into(),ts-2,true).await.unwrap();
         assert!(db.insert(m,0,false).await.unwrap());
-        let path=tmp.path().join("Direct Messages/general (ID 2)/40.txt.locked");
+        let path=tmp.path().join("Direct Messages/general (2)/delta (40).txt.locked");
         assert!(path.exists());
         let rows=db.list(Filter::default(),50,0).await.unwrap();
         assert_eq!(rows[0].channel_name,"general");
         assert_eq!(rows[0].content,"hello");
         db.purge_author("3".into()).await.unwrap();
         assert!(!path.exists());
+    }
+
+    #[tokio::test]
+    async fn old_and_named_logs_survive_reopen_edit_and_purge() {
+        let tmp=tempfile::tempdir().unwrap();
+        let root=tmp.path().join("Logs");
+        let path=tmp.path().join("archive.sqlite");
+        let access=unlocked(Mode::Both);
+        let ts=now();
+        let legacy=root.join("Server (ID 1)/general (ID 2)");
+        std::fs::create_dir_all(&legacy).unwrap();
+        // Simulate the old index, which had no name record for message 31.
+        {
+            let db=Db::configured(&path,access.clone(),root.clone()).unwrap();
+            db.run(move |conn| {
+                conn.execute("INSERT INTO messages VALUES('31','1','2','3','old',?1,?1,'4')",[ts])?;
+                conn.execute("INSERT INTO server_names VALUES('1','Server')",[])?;
+                conn.execute("INSERT INTO channel_names VALUES('2','general')",[])?;
+                conn.execute("INSERT INTO log_files(id,guild,channel) VALUES('31','1','2')",[])?;
+                Ok(())
+            }).await.unwrap();
+            db.edit("1".into(),"2".into(),"31".into(),"before".into(),ts+1).await.unwrap();
+            assert!(read_log(&db,&legacy.join("31.txt.locked")).contains("before"));
+        }
+        let db=Db::configured(&path,access,root.clone()).unwrap();
+        assert!(db.insert(message("32",ts+2),0,true).await.unwrap());
+        let mut renamed=message("33",ts+3);
+        renamed.author_name="new.name".into();
+        renamed.bot_name="SecondBot".into();
+        assert!(db.insert(renamed,0,true).await.unwrap());
+        let folder=root.join("Server (1)/general (2)");
+        assert!(folder.join("delta (32).txt.locked").exists());
+        assert!(folder.join("new.name (33).txt.locked").exists());
+        assert!(!legacy.exists());
+        db.edit("1".into(),"2".into(),"31".into(),"after".into(),ts+4).await.unwrap();
+        assert!(read_log(&db,&folder.join("31.txt.locked")).contains("after"));
+        let rows=db.list(Filter::default(),50,0).await.unwrap();
+        assert_eq!(rows[0].author_name,"new.name");
+        assert_eq!(rows[0].bot_name,"SecondBot");
+        assert_eq!(rows[1].author_name,"delta");
+        assert_eq!(rows[1].bot_name,"Recorder");
+        assert!(rows[2].author_name.is_empty() && rows[2].bot_name.is_empty());
+        assert_eq!(db.purge_author("3".into()).await.unwrap(),3);
+        assert_eq!(std::fs::read_dir(folder).unwrap().count(),0);
+        assert_eq!(db.run(|c| Ok(c.query_row("SELECT COUNT(*) FROM message_names",[],|r|r.get::<_,i64>(0))?)).await.unwrap(),0);
+    }
+
+    #[tokio::test]
+    async fn website_names_follow_consent_and_removal() {
+        let db=Db::open(":memory:").unwrap();
+        let ts=now();
+        assert!(!db.insert(message("80",ts),0,false).await.unwrap());
+        assert!(db.insert(message("81",ts),0,true).await.unwrap());
+        assert_eq!(db.list(Filter::default(),1,0).await.unwrap()[0].author_name,"delta");
+        db.remove("1".into(),"2".into(),vec!["81".into()]).await.unwrap();
+        assert_eq!(db.run(|c| Ok(c.query_row("SELECT COUNT(*) FROM message_names",[],|r|r.get::<_,i64>(0))?)).await.unwrap(),0);
     }
 }

@@ -18,7 +18,7 @@ pub enum Mode {
 impl Mode {
     pub fn choose() -> Result<Self> {
         loop {
-            println!("\nMessage Saver 2.2.2V\n  1  Terminal + Logs folder\n  2  Website only\n  3  Both\n  4  Open protected logs");
+            println!("\nMessage Saver 2.2.3V\n  1  Terminal + Logs folder\n  2  Website only\n  3  Both\n  4  Open protected logs");
             print!("Choose 1, 2, 3 or 4: ");
             io::stdout().flush()?;
             let mut choice = String::new();
@@ -200,6 +200,8 @@ mod tests {
             guild: "1".into(),
             channel: "2".into(),
             author: "3".into(),
+            author_name: "delta".into(),
+            bot_name: "Recorder".into(),
             content: "background test".into(),
             created: ts,
             edited: ts,
@@ -210,7 +212,7 @@ mod tests {
         assert!(db.insert(msg, 0, true).await.unwrap());
         let file = tmp
             .path()
-            .join("Server (ID 1)/general (ID 2)/31.txt.locked");
+            .join("Server (1)/general (2)/delta (31).txt.locked");
         let data = std::fs::read(file).unwrap();
         assert!(vault::open(&key, "31", &data)
             .unwrap()

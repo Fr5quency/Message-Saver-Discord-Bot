@@ -48,6 +48,13 @@ tr:hover td{background:#212437}
 .archive .content{min-width:230px;width:36%;font:15px/1.55 system-ui;color:var(--ink);white-space:pre-wrap}
 .place{font:600 14px system-ui;color:var(--lav);display:block}
 .place.channel{color:var(--mint);margin-top:6px}
+.username{color:var(--ink);font:600 14px/1.5 system-ui;unicode-bidi:isolate}
+.identityId{display:inline-block;color:#c0c6df;font:12px/1.6 ui-monospace,Consolas,monospace}
+.username+.identityId{margin-inline-start:.55em}
+@media(min-width:601px){
+.archive td:nth-child(3),.archive td:nth-child(5){min-width:195px}
+.archive .username+.identityId{vertical-align:baseline}
+}
 .pages{justify-content:space-between;margin-top:15px}
 .privacy{justify-content:space-between}.privacy p{max-width:600px;margin-top:4px}
 .actions{align-items:end}

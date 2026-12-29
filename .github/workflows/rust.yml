@@ -54,7 +54,7 @@ jobs:
           test -x "$dest/start-bot.sh"
           cmp Discord-Bot/config.example.toml "$dest/config.toml"
           grep -qx '# preserve test' "$dest/.env"
-          test "$(bash "$dest/start-bot.sh" --version)" = "2.2.2"
+          test "$(bash "$dest/start-bot.sh" --version)" = "2.2.3"
           if bash "$dest/start-bot.sh" <<< 2 2>startup.log; then exit 1; fi
           grep -q 'DISCORD_BOT_TOKENS' startup.log
       - name: Build Windows installer

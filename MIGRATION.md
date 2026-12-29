@@ -1,12 +1,18 @@
-# Updating Message Saver to 2.2.2V
+# Updating Message Saver to 2.2.3V
 
 For a first installation, use the [setup guide](README.md#installation).
 
-## Before you install
+## Upgrade from 2.2.2V
+
+Back up your settings and logs privately. Use **Update** in the dashboard, **Yes** in the Windows dialog, or **U** then **Enter** in the Termux or Linux terminal. Wait for the session to close, then reopen the bot. The menu should show **2.2.3V**.
+
+Old numeric log files stay readable. The app adds a username index when starting a bot session. New encrypted filenames include the author username and message ID, so anyone who can list files can see them. Old records keep their original IDs. No historical Discord messages are fetched.
+
+## Manual installation
 
 1. Stop all running copies. Use **Ctrl+C** in an active terminal. If Windows detached the console in Website mode, close the relevant `discord_client.exe` process in Task Manager.
 2. Back up your existing `.env`, `config.toml`, `data` and `Logs` privately on encrypted storage. Preserve the original terminal token separately if you already set one.
-3. From 2.2.1V or earlier, install [2.2.2V](https://github.com/Fr5quency/Message-Saver-Discord-Bot/releases/tag/MessageSaver2.2.2V) once in the existing folder. Use `MessageSaverBot-Setup.exe` on Windows or `bash setup-termux.sh` on Termux and Linux. Existing configuration files are preserved. Compare the new examples with your settings.
+3. From 2.2.1V or earlier, install [2.2.3V](https://github.com/Fr5quency/Message-Saver-Discord-Bot/releases/tag/MessageSaver2.2.3V) once in the existing folder. Use `MessageSaverBot-Setup.exe` on Windows or `bash setup-termux.sh` on Termux and Linux. Existing configuration files are preserved. Compare the new examples with your settings.
 4. For later updates, use the [in-app prompt](README.md#automatic-updates). It carries existing values forward, including the terminal verifier and channel list, and fills in missing defaults. Keep the app open while it prepares the update. Once the session closes, launch the bot again.
 
 ## Check your settings before restarting
@@ -27,4 +33,4 @@ Choose **1** for Terminal + Logs folder, **2** for Website only or **3** for Bot
 
 ## If you previously used plain text logs
 
-Move official bot tokens into `.env` and rotate any exposed tokens. Keep earlier plaintext files private and separate. The viewer reads encrypted files from 2.2V through 2.2.2V. It does not import or encrypt earlier logs. If a previous 2.2V installation already has protected logs, restore its original `.env` verifier before attempting to unlock them.
+Move official bot tokens into `.env` and rotate any exposed tokens. Keep earlier plaintext files private and separate. The viewer reads encrypted files from 2.2V through 2.2.3V. It does not import or encrypt earlier logs. If a previous 2.2V installation already has protected logs, restore its original `.env` verifier before attempting to unlock them.

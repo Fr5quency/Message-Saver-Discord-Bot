@@ -153,9 +153,13 @@ impl EventHandler for Handler {
             _ => {}
         }
         if content.is_empty() || content.starts_with("!archive-") { return; }
-        let bot = self.statuses.read().await[self.slot].id.clone();
+        let (bot,bot_name) = {
+            let statuses=self.statuses.read().await;
+            let connected=&statuses[self.slot];
+            (connected.id.clone(),connected.name.clone())
+        };
         if bot.is_empty() { return; }
-        let m = MessageRow { id,guild:g,channel:c,author,content:msg.content,created,edited:created,bot,guild_name,channel_name };
+        let m = MessageRow { id,guild:g,channel:c,author,author_name:msg.author.name,bot_name,content:msg.content,created,edited:created,bot,guild_name,channel_name };
         match self.db.insert(m,now()-i64::from(self.cfg.retention_days)*86400,automatic).await {
             Ok(true) => self.statuses.write().await[self.slot].saved_this_run += 1,
             Ok(false) => {},
