@@ -1,8 +1,14 @@
-# Verifying Message Saver 2.2.1V
+# Verifying Message Saver 2.2.2V
 
 [GitHub Actions](https://github.com/Fr5quency/Message-Saver-Discord-Bot/actions/workflows/rust.yml) runs Windows and Linux builds, unit tests, SQL checks and Clippy. Chrome exercises the dashboard using synthetic data at desktop and mobile widths. It checks authentication, server and channel labels, DM labels, filters, pagination, downloads, purge and locking.
 
 The Windows job creates an NSIS installer, compares the installed executable with the build, checks blank credentials and default settings, and tests a reinstall. Linux runs the installer in an isolated home folder and checks the installed build and configuration. Unit tests simulate an expired terminal session and check terminal-only indexing, encrypted file edits and deletions, DM consent, and rejection of wrong tokens and altered data.
+
+## Updater tests
+
+The Rust tests check stable release selection, digest and size matching, stale requests, defaults, original tokens, channel settings and rollback. Dashboard tests simulate both choices. After building each installer, CI explicitly runs the otherwise skipped `upgrade_running_copy` test with a disposable running executable. It stages the real installer in a folder containing spaces, checks the new version and merged settings, replaces the live executable and verifies synthetic data and logs remain unchanged.
+
+Keep future installers compatible with the updater. Use a stable `MessageSaverX.Y.ZV` release tag and the same two filenames. Windows must support `/S /STAGE /D=path` without changing live shortcuts. The shell script must support `--stage path` for the pinned source. Keep `--version` and `--check-update-settings` available without a Discord login. Compare the pinned revision against the release source and test both artifacts before publishing.
 
 ## Live checks for a private test environment
 

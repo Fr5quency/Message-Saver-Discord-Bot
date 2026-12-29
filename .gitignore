@@ -12,3 +12,5 @@
 *.db
 *.db-*
 /installer/MessageSaverBot-Setup.exe
+.message-saver.lock
+.message-saver-update-*/

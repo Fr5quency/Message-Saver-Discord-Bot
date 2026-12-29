@@ -75,6 +75,7 @@ impl EventHandler for Handler {
         self.state(format!("{:?}",event.new)).await;
     }
     async fn message(&self, ctx: Context, msg: Message) {
+        let _active=self.db.activity.read().await;
         let automated = msg.author.bot || msg.webhook_id.is_some();
         let content = msg.content.trim();
         let author = msg.author.id.to_string();
@@ -162,6 +163,7 @@ impl EventHandler for Handler {
         }
     }
     async fn message_update(&self, _: Context, _: Option<Message>, new: Option<Message>, event: MessageUpdateEvent) {
+        let _active=self.db.activity.read().await;
         let guild = event.guild_id.or_else(|| new.as_ref().and_then(|m| m.guild_id));
         let (g,c) = (guild.map(|v|v.to_string()).unwrap_or_else(||"DM".into()),event.channel_id.to_string());
         if !self.cfg.allowed(&g,&c) { return; }
@@ -174,9 +176,11 @@ impl EventHandler for Handler {
         }
     }
     async fn message_delete(&self, _: Context, channel: ChannelId, id: MessageId, guild: Option<GuildId>) {
+        let _active=self.db.activity.read().await;
         self.remove(guild,channel,vec![id]).await;
     }
     async fn message_delete_bulk(&self, _: Context, channel: ChannelId, ids: Vec<MessageId>, guild: Option<GuildId>) {
+        let _active=self.db.activity.read().await;
         self.remove(guild,channel,ids).await;
     }
 }

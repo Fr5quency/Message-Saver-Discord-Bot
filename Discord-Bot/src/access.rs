@@ -1,13 +1,24 @@
-use anyhow::{bail, Result};
-use std::{io::{self, Write}, sync::{Arc, Mutex}, time::{Duration, Instant}};
 use crate::vault;
+use anyhow::{bail, Result};
+#[cfg(unix)]
+use std::io::IsTerminal;
+use std::{
+    io::{self, Write},
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Mode { Terminal, Website, Both, Viewer }
+pub enum Mode {
+    Terminal,
+    Website,
+    Both,
+    Viewer,
+}
 impl Mode {
     pub fn choose() -> Result<Self> {
         loop {
-            println!("\nMessage Saver 2.2.1V\n  1  Terminal + Logs folder\n  2  Website only\n  3  Both\n  4  Open protected logs");
+            println!("\nMessage Saver 2.2.2V\n  1  Terminal + Logs folder\n  2  Website only\n  3  Both\n  4  Open protected logs");
             print!("Choose 1, 2, 3 or 4: ");
             io::stdout().flush()?;
             let mut choice = String::new();
@@ -23,8 +34,12 @@ impl Mode {
             }
         }
     }
-    pub fn web(self) -> bool { matches!(self, Self::Website | Self::Both) }
-    pub fn files(self) -> bool { matches!(self, Self::Terminal | Self::Both) }
+    pub fn web(self) -> bool {
+        matches!(self, Self::Website | Self::Both)
+    }
+    pub fn files(self) -> bool {
+        matches!(self, Self::Terminal | Self::Both)
+    }
 }
 
 const HOUR: Duration = Duration::from_secs(3600);
@@ -37,15 +52,25 @@ pub struct Access {
 }
 impl Access {
     pub fn new(mode: Mode) -> Self {
-        Self { mode, key:None, until: Arc::new(Mutex::new(None)) }
+        Self {
+            mode,
+            key: None,
+            until: Arc::new(Mutex::new(None)),
+        }
     }
     pub fn connected(&self) {
         if self.mode.files() {
-            self.until.lock().unwrap().get_or_insert_with(|| Instant::now()+HOUR);
+            self.until
+                .lock()
+                .unwrap()
+                .get_or_insert_with(|| Instant::now() + HOUR);
         }
     }
     pub fn unlocked(&self) -> bool {
-        self.until.lock().unwrap().is_none_or(|deadline| Instant::now() < deadline)
+        self.until
+            .lock()
+            .unwrap()
+            .is_none_or(|deadline| Instant::now() < deadline)
     }
     // Once started by the first connection, the deadline survives all disconnects.
     async fn wait_for_lock(&self) {
@@ -53,20 +78,78 @@ impl Access {
             tokio::time::sleep(Duration::from_secs(1)).await;
         }
     }
-    pub async fn monitor(self, token: String) -> Result<()> {
+    async fn offer_updates(&self, updates: &crate::update::Updates) {
+        let mut announced = String::new();
         loop {
-            self.wait_for_lock().await;
-            use crossterm::{execute,terminal::{EnterAlternateScreen, LeaveAlternateScreen, Clear, ClearType}, cursor::MoveTo};
-            execute!(io::stdout(), EnterAlternateScreen, Clear(ClearType::All), MoveTo(0,0))?;
+            let notice = updates.status();
+            if let Some(version) = notice.offered() {
+                if version != announced {
+                    announced = version.to_owned();
+                    #[cfg(windows)]
+                    crate::update::windows_prompt(updates.clone(), announced.clone());
+                    #[cfg(unix)]
+                    println!("Message Saver {version}V available. Type U then Enter to update and close, or I then Enter to ignore.");
+                }
+                #[cfg(unix)]
+                if io::stdin().is_terminal() {
+                    let mut input = libc::pollfd {
+                        fd: 0,
+                        events: libc::POLLIN,
+                        revents: 0,
+                    };
+                    // Only read a completed terminal line. Never leave a reader at the hourly password prompt.
+                    if unsafe { libc::poll(&mut input, 1, 0) } > 0
+                        && input.revents & libc::POLLIN != 0
+                    {
+                        let mut line = String::new();
+                        if io::stdin().read_line(&mut line).is_ok() {
+                            match line.trim().to_ascii_lowercase().as_str() {
+                                "u" | "update" => {
+                                    updates.decide(version, "update");
+                                }
+                                "i" | "ignore" => {
+                                    updates.decide(version, "ignore");
+                                }
+                                _ => println!("Type U to update or I to ignore."),
+                            }
+                        }
+                    }
+                }
+            } else {
+                announced.clear();
+            }
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+    }
+    pub async fn monitor(self, token: String, updates: crate::update::Updates) -> Result<()> {
+        loop {
+            tokio::select! {
+                biased;
+                _=self.wait_for_lock()=>{},
+                _=self.offer_updates(&updates)=>unreachable!(),
+            }
+            use crossterm::{
+                cursor::MoveTo,
+                execute,
+                terminal::{Clear, ClearType, EnterAlternateScreen, LeaveAlternateScreen},
+            };
+            execute!(
+                io::stdout(),
+                EnterAlternateScreen,
+                Clear(ClearType::All),
+                MoveTo(0, 0)
+            )?;
             println!("Terminal locked. Saving continues in the background.");
             // A detached reader lets Ctrl+C stop the service even at a password prompt.
-            let (send,recv) = tokio::sync::oneshot::channel();
+            let (send, recv) = tokio::sync::oneshot::channel();
             let key = token.clone();
-            std::thread::spawn(move || { let _ = send.send(vault::login(&key).map(|_|())); });
+            std::thread::spawn(move || {
+                let _ = send.send(vault::login(&key).map(|_| ()));
+            });
             // Never restore the previous screen if the prompt failed or the reader stopped.
             recv.await??;
             execute!(io::stdout(), LeaveAlternateScreen)?;
-            *self.until.lock().unwrap() = Some(Instant::now()+HOUR);
+            *self.until.lock().unwrap() = Some(Instant::now() + HOUR);
             println!("Terminal unlocked.");
         }
     }
@@ -95,7 +178,8 @@ mod tests {
             assert_eq!(*access.until.lock().unwrap(), Some(deadline));
             *access.until.lock().unwrap() = Some(Instant::now() - Duration::from_secs(1));
             tokio::time::timeout(Duration::from_millis(100), other.wait_for_lock())
-                .await.expect("expired session should lock even with no bots online");
+                .await
+                .expect("expired session should lock even with no bots online");
             other.connected();
             assert!(!access.unlocked());
         }
@@ -103,7 +187,7 @@ mod tests {
 
     #[tokio::test]
     async fn expired_session_still_saves_encrypted_files() {
-        use crate::database::{Db, MessageRow, now};
+        use crate::database::{now, Db, MessageRow};
         let tmp = tempfile::tempdir().unwrap();
         let mut access = Access::new(Mode::Both);
         let (_, key) = vault::register("synthetic-test-token").unwrap();
@@ -112,14 +196,25 @@ mod tests {
         let db = Db::configured(":memory:", access.clone(), tmp.path().into()).unwrap();
         let ts = now();
         let msg = MessageRow {
-            id: "31".into(), guild: "1".into(), channel: "2".into(), author: "3".into(),
-            content: "background test".into(), created: ts, edited: ts, bot: "4".into(),
-            guild_name: "Server".into(), channel_name: "general".into(),
+            id: "31".into(),
+            guild: "1".into(),
+            channel: "2".into(),
+            author: "3".into(),
+            content: "background test".into(),
+            created: ts,
+            edited: ts,
+            bot: "4".into(),
+            guild_name: "Server".into(),
+            channel_name: "general".into(),
         };
         assert!(db.insert(msg, 0, true).await.unwrap());
-        let file = tmp.path().join("Server (ID 1)/general (ID 2)/31.txt.locked");
+        let file = tmp
+            .path()
+            .join("Server (ID 1)/general (ID 2)/31.txt.locked");
         let data = std::fs::read(file).unwrap();
-        assert!(vault::open(&key, "31", &data).unwrap().ends_with(b"background test"));
+        assert!(vault::open(&key, "31", &data)
+            .unwrap()
+            .ends_with(b"background test"));
         assert_eq!(db.count(0).await.unwrap(), 1);
         assert!(!access.unlocked());
     }

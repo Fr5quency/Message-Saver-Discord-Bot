@@ -4,7 +4,7 @@ from pathlib import Path
 import urllib.parse as url
 
 def respond(route):
-    global erased
+    global erased, update
     req = route.request
     path = url.urlparse(req.url).path
     args = url.parse_qs(url.urlparse(req.url).query)
@@ -15,7 +15,13 @@ def respond(route):
     if req.headers.get('authorization') != 'Bearer test':
         return route.fulfill(status=401, body='Invalid dashboard token')
     if path == '/api/stats':
-        return route.fulfill(json=dict(count=0 if erased else 51, bots=[dict(slot=1, name='Example', state='Connected', saved_this_run=51, errors=0)], retention_days=7, channels=1, archive_all_servers=(w == 390)))
+        return route.fulfill(json=dict(update=update, count=0 if erased else 51, bots=[dict(slot=1, name='Example', state='Connected', saved_this_run=51, errors=0)], retention_days=7, channels=1, archive_all_servers=(w == 390)))
+    if path == '/api/update' and req.method == 'POST':
+        decision=req.post_data_json
+        assert decision['version']=='2.3.0'
+        assert decision['action']==('update' if w==390 else 'ignore')
+        update=dict(version='2.3.0',state='preparing' if w==390 else 'ignored')
+        return route.fulfill(json=update)
     if path == '/api/messages':
         msgs = [dict(created=1777777777, guild='100', channel='200', guild_name='Sample server', channel_name='general', author='300', content='Hello <b>text</b>', bot='400')]
         msgs.append(dict(created=1777777778,guild='DM',channel='901',channel_name='Reader',author='902',content='Voluntary test',bot='400'))
@@ -34,6 +40,7 @@ with sync_playwright() as pw:
         page.set_default_timeout(10000)
         errors = []
         erased = False
+        update=dict(version='2.3.0',state='available')
         page.on('pageerror', lambda e: errors.append(str(e)))
         page.route('**/*', respond)
         page.goto('http://127.0.0.1:8787/')
@@ -67,6 +74,14 @@ with sync_playwright() as pw:
         L('#author').fill('300')
         L('#purgeForm button').click()
         expect(L('#notice')).to_contain_text('Removed 51')
+        expect(L('#updateTitle')).to_contain_text('2.3.0V')
+        if w==390:
+            L('#installUpdate').click()
+            expect(L('#updateTitle')).to_contain_text('Preparing')
+            expect(L('#updateActions')).to_be_hidden()
+        else:
+            L('#ignoreUpdate').click()
+            expect(L('#update')).to_be_hidden()
         L('#logout').click()
         expect(L('#workspace')).to_be_hidden()
         assert L('#messages').text_content() == ''

@@ -41,10 +41,15 @@ pub fn load_env() -> Result<()> {
 }
 
 impl Config {
-    pub fn load() -> Result<(Self, Secrets)> {
+    pub fn settings() -> Result<Self> {
         let cfg: Self = toml::from_str(&fs::read_to_string("config.toml")
             .context("Copy config.example.toml to config.toml first")?)?;
         cfg.validate()?;
+        Ok(cfg)
+    }
+
+    pub fn load() -> Result<(Self, Secrets)> {
+        let cfg=Self::settings()?;
         let raw = env::var("DISCORD_BOT_TOKENS").context("Set DISCORD_BOT_TOKENS")?;
         let tokens: Vec<_> = raw.split(',').map(str::trim).filter(|s| !s.is_empty())
             .map(str::to_owned).collect();
@@ -75,6 +80,18 @@ impl Config {
     }
 }
 
+pub fn valid_secret(s:&str)->bool {
+    (32..=128).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_alphanumeric() || b==b'-' || b==b'_')
+}
+impl Secrets {
+    pub fn check(&self, mode: crate::access::Mode) -> Result<()> {
+        if mode.web() && (!valid_secret(&self.dashboard) || self.tokens.contains(&self.dashboard)) {
+            bail!("Set a separate DASHBOARD_TOKEN in .env with 32–128 letters, digits, '-' or '_'.");
+        }
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -93,17 +110,5 @@ mod tests {
         assert!(all.channels.is_empty());
         assert!(all.allowed("1","2") && all.allowed("3","4"));
         assert!(toml::from_str::<Config>(&format!("{old}\narchive_all_servers = true")).is_err());
-    }
-}
-
-pub fn valid_secret(s:&str)->bool {
-    (32..=128).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_alphanumeric() || b==b'-' || b==b'_')
-}
-impl Secrets {
-    pub fn check(&self, mode: crate::access::Mode) -> Result<()> {
-        if mode.web() && (!valid_secret(&self.dashboard) || self.tokens.contains(&self.dashboard)) {
-            bail!("Set a separate DASHBOARD_TOKEN in .env with 32–128 letters, digits, '-' or '_'.");
-        }
-        Ok(())
     }
 }

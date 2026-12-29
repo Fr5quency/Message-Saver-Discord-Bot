@@ -11,6 +11,7 @@ pub struct Db {
     conn: Arc<Mutex<Connection>>,
     gate: Arc<Semaphore>,
     pub access: Access,
+    pub activity: Arc<tokio::sync::RwLock<()>>,
     root: PathBuf,
 }
 
@@ -79,7 +80,7 @@ impl Db {
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
         conn.execute_batch("PRAGMA secure_delete=ON; PRAGMA journal_mode=DELETE;")?;
         conn.execute_batch(SCHEMA)?;
-        Ok(Self { access, root, conn: Arc::new(Mutex::new(conn)), gate: Arc::new(Semaphore::new(1)) })
+        Ok(Self { access, root, conn: Arc::new(Mutex::new(conn)), gate: Arc::new(Semaphore::new(1)), activity: Arc::new(tokio::sync::RwLock::new(())) })
     }
 
     // One blocking database operation at a time; never perform SQLite I/O on async workers.

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Message Saver · 2.2.1V</title>
+<title>Message Saver · 2.2.2V</title>
 <link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script>
 </head>
 <body>
@@ -11,7 +11,7 @@
 <rect width="40" height="40" rx="12" fill="#b8a0ff"/>
 <path d="M9 11h22v14H19l-7 5v-5H9z" fill="#19152d"/><path stroke="#c0afff" stroke-width="2" d="M14 16h12M14 20h8"/>
 </svg>
-<h1>Message Saver</h1><span class="version">2.2.1V</span>
+<h1>Message Saver</h1><span class="version">2.2.2V</span>
 <button id="logout" hidden>Lock dashboard</button>
 </div></header>
 <main class="wrap">
@@ -23,6 +23,13 @@
 </section>
 <p id="notice" role="status" aria-live="polite"></p>
 <div id="workspace" hidden>
+<section id="update" class="panel bar" hidden aria-live="polite">
+<div><div class="kicker">SOFTWARE UPDATE</div>
+<h2 id="updateTitle"></h2><p id="updateDetail"></p></div>
+<div class="actions" id="updateActions">
+<button id="ignoreUpdate">Ignore</button>
+<button class="primary" id="installUpdate">Update</button>
+</div></section>
 <div class="bar title"><h2>Overview</h2><span class="live">Stats every 5s</span></div>
 <section class="metrics">
 <article><p>Stored messages</p><strong id="count">—</strong></article>
@@ -46,5 +53,5 @@
 <section class="panel privacy"><div><h2>Privacy controls</h2><p>Remove an author’s stored messages and stop automatic saving. They can opt back in per channel. Exported copies remain separate.</p></div>
 <form id="purgeForm" class="actions"><label>Discord author ID<input id="author" inputmode="numeric" required></label><button class="danger">Purge and revoke</button></form></section>
 </div>
-<footer>Message Saver &nbsp; / &nbsp; 2.2.1V &nbsp; · &nbsp; Local dashboard</footer>
+<footer>Message Saver &nbsp; / &nbsp; 2.2.2V &nbsp; · &nbsp; Local dashboard</footer>
 </main></body></html>

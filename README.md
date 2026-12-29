@@ -1,17 +1,31 @@
-# Message Saver Discord Bot · 2.2.1V
+# Message Saver Discord Bot · 2.2.2V
 
 Save new Discord messages on your device in encrypted files, a local dashboard, or both. You choose the output each time you start the bot.
 
-[Windows installer](https://github.com/Fr5quency/Message-Saver-Discord-Bot/releases/download/MessageSaver2.2.1V/MessageSaverBot-Setup.exe) · [Termux and Linux installer (2.2V)](https://github.com/Fr5quency/Message-Saver-Discord-Bot/releases/download/MessageSaver2.2V/setup-termux.sh) · [Updating an existing installation](MIGRATION.md)
+[Windows installer](https://github.com/Fr5quency/Message-Saver-Discord-Bot/releases/download/MessageSaver2.2.2V/MessageSaverBot-Setup.exe) · [Termux and Linux installer](https://github.com/Fr5quency/Message-Saver-Discord-Bot/releases/download/MessageSaver2.2.2V/setup-termux.sh) · [Updating an existing installation](MIGRATION.md)
 
 **Already installed?** [Set up your tokens](#tokens) → [choose which messages to save](#recording) → [start the bot](#startup).
+
+## Automatic updates
+
+Install **2.2.2V** manually once. Older versions cannot show the new prompt. Start the installed app as usual. In modes 1–3, it checks the public GitHub Latest release at startup and every six hours. It sends no tokens, settings or message data to GitHub. The offline viewer skips these checks.
+
+- **Dashboard** — Sign in and choose **Update** or **Ignore** in the new version banner.
+- **Windows terminal** — Choose **Yes** to update or **No** to ignore in the Windows dialog.
+- **Termux or Linux terminal** — Type **U** to update or **I** to ignore, then press Enter.
+
+**Ignore** dismisses that version until the next session. **Update** downloads the installer from this repository and checks its size and SHA-256 against GitHub. The app prepares it in a private folder while the bots keep working. Keep the terminal open. Termux and Linux require the build tools below and enough free space to compile again.
+
+Before switching versions, the app validates the merged settings, finishes active message operations and stops all bot clients in that session. It replaces the program in the same folder, keeps existing values in `.env` and `config.toml`, adds missing defaults, and leaves `data` and `Logs` in place. Use one bot session per folder with comma-separated tokens. The offline viewer can still run separately.
+
+**Start Message Saver again** after it closes. Confirm the new version in the menu. The app cannot recover messages missed while closed. A failed download or preparation leaves the old session running. If a file swap fails, the updater attempts to restore the previous files. Keep private backups in case of interruption.
 
 ## Installation
 
 ### Windows
 
 1. Run `MessageSaverBot-Setup.exe`. The installer is unsigned. The Windows version includes the compiled bot.
-2. Open **Start → Message Saver Bot V2 → Open Setup Folder**. The shortcut still says **V2** in 2.2.1V. The default location is `%LOCALAPPDATA%\MessageSaverBotV2`.
+2. Open **Start → Message Saver Bot V2 → Open Setup Folder**. The shortcut still says **V2** in 2.2.2V. The default location is `%LOCALAPPDATA%\MessageSaverBotV2`.
 3. Edit the existing `.env` and `config.toml` files in that folder. Keep their exact names, without a `.txt` extension.
 
 ### Android with Termux
@@ -108,13 +122,13 @@ On Windows choose **Start → Message Saver Bot V2 → Start Bot**. On Linux or 
 
 ### Protected logs
 
-On Windows 2.2.1V, option **4** and the Start menu viewer use the original terminal token and its saved verifier. You can browse offline without Discord credentials, a dashboard token or `config.toml`. If you use the older 2.2V build, use the **Open Protected Logs** shortcut or `--logs` for offline access.
+In 2.2.2V, option **4**, the Windows shortcut and `--logs` use the original terminal token and its saved verifier. You can browse offline without Discord credentials, a dashboard token or `config.toml`. If you use the older 2.2V build, use the **Open Protected Logs** shortcut or `--logs` for offline access.
 
 Open **Open Protected Logs** in the Windows Start menu, choose **4** in a new console, or run `bash ~/.local/share/message-saver-bot/start-bot.sh --logs`. Browse with **↑ / ↓**, press **Enter** to open an item, **Backspace** to go back and **Q** to quit. The viewer exits after an hour.
 
 For example, `Logs/Study group (ID 123)/general (ID 456)/789.txt.locked` appears as `789.txt` in the viewer. Bot DMs use the **Direct Messages** folder. Folder names update on the next saved message after a rename. Explorer can list names and IDs. The viewer decrypts message contents in memory.
 
-In modes **1** and **3**, the first bot connection starts the hourly lock timer. In 2.2.1V the terminal locks even if every bot disconnects. The lock leaves background saving active for incoming messages. Unlocking restores the previous screen on terminals that support alternate screens. Lock your device to protect scrollback and other copies.
+In modes **1** and **3**, the first bot connection starts the hourly lock timer. In 2.2.2V the terminal locks even if every bot disconnects. The lock leaves background saving active for incoming messages. Unlocking restores the previous screen on terminals that support alternate screens. Lock your device to protect scrollback and other copies.
 
 ### Local dashboard
 

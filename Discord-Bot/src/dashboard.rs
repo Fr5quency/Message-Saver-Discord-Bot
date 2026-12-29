@@ -12,6 +12,7 @@ struct App {
     cfg: Arc<Config>,
     statuses: Statuses,
     secret: Arc<str>,
+    updates: crate::update::Updates,
 }
 type ApiResult = std::result::Result<Response,(StatusCode,&'static str)>;
 fn internal(_: anyhow::Error) -> (StatusCode,&'static str) {
@@ -39,6 +40,7 @@ async fn security(State(a): State<App>, req: Request, next: Next) -> Response {
             if origin.to_str().ok() != Some(format!("http://{expected}").as_str()) { return StatusCode::FORBIDDEN.into_response(); }
         }
     }
+    let _active=a.db.activity.read().await;
     let mut res = next.run(req).await;
     let h = res.headers_mut();
     h.insert(header::CACHE_CONTROL,HeaderValue::from_static("no-store"));
@@ -51,7 +53,7 @@ async fn security(State(a): State<App>, req: Request, next: Next) -> Response {
 async fn stats(State(a): State<App>) -> ApiResult {
     let count = a.db.count(cutoff(&a)).await.map_err(internal)?;
     let bots = a.statuses.read().await.clone();
-    Ok(Json(json!({"count":count,"bots":bots,"retention_days":a.cfg.retention_days,"channels":a.cfg.channels.len(),"archive_all_servers":a.cfg.archive_all_servers})).into_response())
+    Ok(Json(json!({"update":a.updates.status(),"count":count,"bots":bots,"retention_days":a.cfg.retention_days,"channels":a.cfg.channels.len(),"archive_all_servers":a.cfg.archive_all_servers})).into_response())
 }
 async fn messages(State(a): State<App>,Query(f): Query<Filter>) -> ApiResult {
     validate(&f)?;
@@ -88,15 +90,25 @@ async fn export_csv(State(a): State<App>,Query(mut f): Query<Filter>) -> ApiResu
     }).await.map_err(|e|internal(e.into()))?.map_err(internal)?;
     Ok(([(header::CONTENT_TYPE,"text/csv; charset=utf-8"),(header::CONTENT_DISPOSITION,"attachment; filename=archive.csv")],body).into_response())
 }
-pub async fn serve(db: Db,cfg: Arc<Config>,statuses: Statuses,secret: String,mode: crate::access::Mode) -> Result<()> {
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Decision { version:String, action:String }
+async fn decide(State(a): State<App>,Json(d):Json<Decision>) -> ApiResult {
+    if !a.updates.decide(&d.version,&d.action) {
+        return Err((StatusCode::CONFLICT,"Update offer changed. Refresh and try again."));
+    }
+    Ok(Json(a.updates.status()).into_response())
+}
+pub async fn serve(db: Db,cfg: Arc<Config>,statuses: Statuses,secret: String,mode: crate::access::Mode,updates:crate::update::Updates) -> Result<()> {
     let listener=tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST,cfg.port)).await?;
-    let a=App{db,cfg,statuses,secret:Arc::from(secret)};
+    let a=App{db,cfg,statuses,updates,secret:Arc::from(secret)};
     let app=Router::new()
         .route("/",get(||async{Html(include_str!("../web/index.html"))}))
         .route("/style.css",get(||async{([(header::CONTENT_TYPE,"text/css; charset=utf-8")],include_str!("../web/style.css"))}))
         .route("/app.js",get(||async{([(header::CONTENT_TYPE,"text/javascript; charset=utf-8")],include_str!("../web/app.js"))}))
         .route("/api/stats",get(stats)).route("/api/messages",get(messages))
         .route("/api/export/json",get(export_json)).route("/api/export/csv",get(export_csv))
+        .route("/api/update",post(decide))
         .route("/api/purge",post(purge)).with_state(a.clone()).layer(middleware::from_fn_with_state(a.clone(),security));
     println!("Dashboard: http://127.0.0.1:{}",a.cfg.port);
     if mode == crate::access::Mode::Website {

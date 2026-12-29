@@ -48,13 +48,13 @@ jobs:
           dest="$HOME/.local/share/message-saver-bot"
           mkdir -p "$dest"
           echo '# preserve test' > "$dest/.env"
-          # Test this checkout. The published shell installer stays pinned to 2.2V.
-          bash setup-termux.sh "$PWD"
+          bash setup-termux.sh
           cmp README.md "$dest/README.md"
           test -x "$dest/discord_client"
           test -x "$dest/start-bot.sh"
           cmp Discord-Bot/config.example.toml "$dest/config.toml"
           grep -qx '# preserve test' "$dest/.env"
+          test "$(bash "$dest/start-bot.sh" --version)" = "2.2.2"
           if bash "$dest/start-bot.sh" <<< 2 2>startup.log; then exit 1; fi
           grep -q 'DISCORD_BOT_TOKENS' startup.log
       - name: Build Windows installer
@@ -74,6 +74,16 @@ jobs:
         shell: pwsh
         working-directory: installer
         run: ./smoke.ps1
+      - name: Exercise the live in-place updater with the real installer
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            export MS_TEST_INSTALLER="$(cygpath -w "$PWD/../installer/MessageSaverBot-Setup.exe")"
+          else
+            export MS_TEST_INSTALLER="$PWD/../setup-termux.sh"
+          fi
+          cargo test --locked update::install::tests::upgrade_running_copy -- --ignored --exact --nocapture
       - name: Upload Windows installer
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4

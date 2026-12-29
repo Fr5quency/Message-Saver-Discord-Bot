@@ -1,4 +1,4 @@
-# Updating Message Saver to 2.2.1V on Windows
+# Updating Message Saver to 2.2.2V
 
 For a first installation, use the [setup guide](README.md#installation).
 
@@ -6,7 +6,8 @@ For a first installation, use the [setup guide](README.md#installation).
 
 1. Stop all running copies. Use **Ctrl+C** in an active terminal. If Windows detached the console in Website mode, close the relevant `discord_client.exe` process in Task Manager.
 2. Back up your existing `.env`, `config.toml`, `data` and `Logs` privately on encrypted storage. Preserve the original terminal token separately if you already set one.
-3. Install [2.2.1V for Windows](https://github.com/Fr5quency/Message-Saver-Discord-Bot/releases/tag/MessageSaver2.2.1V) in the same folder. The Windows installer preserves existing configuration files. The [Termux and Linux download](https://github.com/Fr5quency/Message-Saver-Discord-Bot/releases/tag/MessageSaver2.2V) remains at 2.2V. Compare the new examples with your settings instead of replacing your files.
+3. From 2.2.1V or earlier, install [2.2.2V](https://github.com/Fr5quency/Message-Saver-Discord-Bot/releases/tag/MessageSaver2.2.2V) once in the existing folder. Use `MessageSaverBot-Setup.exe` on Windows or `bash setup-termux.sh` on Termux and Linux. Existing configuration files are preserved. Compare the new examples with your settings.
+4. For later updates, use the [in-app prompt](README.md#automatic-updates). It carries existing values forward, including the terminal verifier and channel list, and fills in missing defaults. Keep the app open while it prepares the update. Once the session closes, launch the bot again.
 
 ## Check your settings before restarting
 
@@ -26,4 +27,4 @@ Choose **1** for Terminal + Logs folder, **2** for Website only or **3** for Bot
 
 ## If you previously used plain text logs
 
-Move official bot tokens into `.env` and rotate any exposed tokens. Keep earlier plaintext files private and separate. The viewer reads encrypted files from both 2.2V and 2.2.1V. It does not import or encrypt earlier logs. If a previous 2.2V installation already has protected logs, restore its original `.env` verifier before attempting to unlock them.
+Move official bot tokens into `.env` and rotate any exposed tokens. Keep earlier plaintext files private and separate. The viewer reads encrypted files from 2.2V through 2.2.2V. It does not import or encrypt earlier logs. If a previous 2.2V installation already has protected logs, restore its original `.env` verifier before attempting to unlock them.
