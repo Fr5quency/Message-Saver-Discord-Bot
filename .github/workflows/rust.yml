@@ -122,3 +122,34 @@ jobs:
           gh release create "$tag" dist/MessageSaverBot-Setup.exe dist/setup-termux.sh \
             --title 'Release 2.2V — Message Saver Bot' --target "$GITHUB_SHA" \
             --notes-file RELEASE-NOTES.md --latest
+  refresh-notes:
+    if: >-
+      github.repository == 'Fr5quency/Message-Saver-Discord-Bot' &&
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/main' &&
+      github.event.before == '6e7d04f5bc988935e4c36e7c77c6e7979f31956f' &&
+      github.event.head_commit.message == 'Sync corrected instructions to the existing 2.2V release'
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Update only the 2.2V release description
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          endpoint="repos/$GITHUB_REPOSITORY/releases/501458697"
+          gh api "$endpoint" > "$RUNNER_TEMP/old.json"
+          python3 - "$RUNNER_TEMP/old.json" "$RUNNER_TEMP/edit.json" <<'PY'
+          import sys, hashlib, json
+          from pathlib import Path
+          old = json.loads(Path(sys.argv[1]).read_text())
+          if old["tag_name"] != "MessageSaver2.2V" or hashlib.sha256(old["body"].encode()).hexdigest() != "15c687d00923a2cd30326233c65435d9338a4b33c8ccedddb1a9f7c3054fd4e1":
+              raise SystemExit("Release was edited elsewhere")
+          Path(sys.argv[2]).write_text(json.dumps({"body": Path("RELEASE-NOTES.md").read_text()}))
+          PY
+          gh api --method PATCH "$endpoint" --input "$RUNNER_TEMP/edit.json" --silent
