@@ -13,14 +13,18 @@ use tokio::{sync::RwLock,task::JoinSet};
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    if std::env::args().nth(1).as_deref()==Some("--logs") {
-        dotenvy::from_path(".env").context("Open the installed setup folder first")?;
-        return viewer::browse(&std::env::var("TERMINAL_TOKEN")?);
+    let mode = if std::env::args().nth(1).as_deref() == Some("--logs") {
+        access::Mode::Viewer
+    } else {
+        access::Mode::choose()?
+    };
+    // Both viewer entry points work offline, without loading bot settings or opening SQLite.
+    config::load_env()?;
+    if mode == access::Mode::Viewer {
+        return viewer::browse(&std::env::var("TERMINAL_TOKEN").unwrap_or_default());
     }
     let (cfg,mut secrets)=config::Config::load()?;
-    let mode=access::Mode::choose()?;
     secrets.check(mode)?;
-    if mode==access::Mode::Viewer { return viewer::browse(&secrets.terminal); }
     let mut access=access::Access::new(mode);
     if mode.files() { access.key=Some(vault::enroll(&mut secrets)?); }
     let cfg=Arc::new(cfg);
@@ -33,7 +37,7 @@ async fn main() -> Result<()> {
     let statuses: bot::Statuses=Arc::new(RwLock::new((1..=secrets.tokens.len()).map(|slot|bot::BotStatus{slot,id:String::new(),name:format!("Bot {slot}"),state:"Starting".into(),saved_this_run:0,errors:0}).collect()));
     let mut tasks=JoinSet::new();
     if mode.files() {
-        tasks.spawn(access.monitor(secrets.terminal,statuses.clone()));
+        tasks.spawn(access.monitor(secrets.terminal));
     }
     if mode.web() {
         tasks.spawn(dashboard::serve(db.clone(),cfg.clone(),statuses.clone(),secrets.dashboard,mode));

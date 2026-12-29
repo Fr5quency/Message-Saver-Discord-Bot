@@ -1,6 +1,6 @@
 Unicode True
 !include "MUI2.nsh"
-Name "Message Saver Bot V2.2"
+Name "Message Saver Bot V2.2.1"
 OutFile "MessageSaverBot-Setup.exe"
 InstallDir "$LOCALAPPDATA\MessageSaverBotV2"
 RequestExecutionLevel user

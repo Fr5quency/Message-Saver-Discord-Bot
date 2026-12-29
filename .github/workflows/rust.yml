@@ -48,13 +48,14 @@ jobs:
           dest="$HOME/.local/share/message-saver-bot"
           mkdir -p "$dest"
           echo '# preserve test' > "$dest/.env"
-          bash setup-termux.sh
+          # Test this checkout. The published shell installer stays pinned to 2.2V.
+          bash setup-termux.sh "$PWD"
           cmp README.md "$dest/README.md"
           test -x "$dest/discord_client"
           test -x "$dest/start-bot.sh"
           cmp Discord-Bot/config.example.toml "$dest/config.toml"
           grep -qx '# preserve test' "$dest/.env"
-          if bash "$dest/start-bot.sh" 2>startup.log; then exit 1; fi
+          if bash "$dest/start-bot.sh" <<< 2 2>startup.log; then exit 1; fi
           grep -q 'DISCORD_BOT_TOKENS' startup.log
       - name: Build Windows installer
         if: runner.os == 'Windows'

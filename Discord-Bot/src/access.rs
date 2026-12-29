@@ -7,7 +7,7 @@ pub enum Mode { Terminal, Website, Both, Viewer }
 impl Mode {
     pub fn choose() -> Result<Self> {
         loop {
-            println!("\nMessage Saver 2.2V\n  1  Terminal + Logs folder\n  2  Website only\n  3  Both\n  4  Open protected logs");
+            println!("\nMessage Saver 2.2.1V\n  1  Terminal + Logs folder\n  2  Website only\n  3  Both\n  4  Open protected logs");
             print!("Choose 1, 2, 3 or 4: ");
             io::stdout().flush()?;
             let mut choice = String::new();
@@ -23,8 +23,8 @@ impl Mode {
             }
         }
     }
-    pub fn web(self) -> bool { self != Self::Terminal }
-    pub fn files(self) -> bool { self != Self::Website }
+    pub fn web(self) -> bool { matches!(self, Self::Website | Self::Both) }
+    pub fn files(self) -> bool { matches!(self, Self::Terminal | Self::Both) }
 }
 
 const HOUR: Duration = Duration::from_secs(3600);
@@ -47,10 +47,15 @@ impl Access {
     pub fn unlocked(&self) -> bool {
         self.until.lock().unwrap().is_none_or(|deadline| Instant::now() < deadline)
     }
-    pub async fn monitor(self, token: String, statuses: crate::bot::Statuses) -> Result<()> {
-        loop {
+    // Once started by the first connection, the deadline survives all disconnects.
+    async fn wait_for_lock(&self) {
+        while self.unlocked() {
             tokio::time::sleep(Duration::from_secs(1)).await;
-            if self.unlocked() || !statuses.read().await.iter().any(|b| b.state == "Connected") { continue; }
+        }
+    }
+    pub async fn monitor(self, token: String) -> Result<()> {
+        loop {
+            self.wait_for_lock().await;
             use crossterm::{execute,terminal::{EnterAlternateScreen, LeaveAlternateScreen, Clear, ClearType}, cursor::MoveTo};
             execute!(io::stdout(), EnterAlternateScreen, Clear(ClearType::All), MoveTo(0,0))?;
             println!("Terminal locked. Saving continues in the background.");
@@ -58,9 +63,9 @@ impl Access {
             let (send,recv) = tokio::sync::oneshot::channel();
             let key = token.clone();
             std::thread::spawn(move || { let _ = send.send(vault::login(&key).map(|_|())); });
-            let result = recv.await;
+            // Never restore the previous screen if the prompt failed or the reader stopped.
+            recv.await??;
             execute!(io::stdout(), LeaveAlternateScreen)?;
-            result??;
             *self.until.lock().unwrap() = Some(Instant::now()+HOUR);
             println!("Terminal unlocked.");
         }
@@ -71,15 +76,51 @@ impl Access {
 mod tests {
     use super::*;
     #[test]
-    fn modes_and_hourly_lock() {
+    fn output_modes() {
         assert!(Mode::Both.files() && Mode::Both.web());
-        assert!(!Mode::Terminal.web() && !Mode::Website.files());
-        let a=Access::new(Mode::Terminal);
-        a.connected();
-        let b=a.clone();
-        assert!(a.unlocked());
-        *a.until.lock().unwrap()=Some(Instant::now()-Duration::from_secs(1));
-        b.connected();
-        assert!(!b.unlocked());
+        assert!(Mode::Terminal.files() && !Mode::Terminal.web());
+        assert!(Mode::Website.web() && !Mode::Website.files());
+        assert!(!Mode::Viewer.web() && !Mode::Viewer.files());
+    }
+
+    #[tokio::test]
+    async fn lock_does_not_wait_for_reconnection() {
+        for mode in [Mode::Terminal, Mode::Both] {
+            let access = Access::new(mode);
+            assert!(access.until.lock().unwrap().is_none());
+            access.connected();
+            let deadline = access.until.lock().unwrap().unwrap();
+            let other = access.clone();
+            other.connected();
+            assert_eq!(*access.until.lock().unwrap(), Some(deadline));
+            *access.until.lock().unwrap() = Some(Instant::now() - Duration::from_secs(1));
+            tokio::time::timeout(Duration::from_millis(100), other.wait_for_lock())
+                .await.expect("expired session should lock even with no bots online");
+            other.connected();
+            assert!(!access.unlocked());
+        }
+    }
+
+    #[tokio::test]
+    async fn expired_session_still_saves_encrypted_files() {
+        use crate::database::{Db, MessageRow, now};
+        let tmp = tempfile::tempdir().unwrap();
+        let mut access = Access::new(Mode::Both);
+        let (_, key) = vault::register("synthetic-test-token").unwrap();
+        access.key = Some(key.clone());
+        *access.until.lock().unwrap() = Some(Instant::now());
+        let db = Db::configured(":memory:", access.clone(), tmp.path().into()).unwrap();
+        let ts = now();
+        let msg = MessageRow {
+            id: "31".into(), guild: "1".into(), channel: "2".into(), author: "3".into(),
+            content: "background test".into(), created: ts, edited: ts, bot: "4".into(),
+            guild_name: "Server".into(), channel_name: "general".into(),
+        };
+        assert!(db.insert(msg, 0, true).await.unwrap());
+        let file = tmp.path().join("Server (ID 1)/general (ID 2)/31.txt.locked");
+        let data = std::fs::read(file).unwrap();
+        assert!(vault::open(&key, "31", &data).unwrap().ends_with(b"background test"));
+        assert_eq!(db.count(0).await.unwrap(), 1);
+        assert!(!access.unlocked());
     }
 }

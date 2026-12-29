@@ -32,12 +32,16 @@ pub fn valid_id(s: &str) -> bool {
     s.parse::<u64>().is_ok_and(|v| v > 0 && v.to_string() == s)
 }
 
+pub fn load_env() -> Result<()> {
+    // Missing .env is fine if variables are supplied by the shell.
+    if std::path::Path::new(".env").try_exists()? {
+        dotenvy::from_path(".env").context("Could not read .env")?;
+    }
+    Ok(())
+}
+
 impl Config {
     pub fn load() -> Result<(Self, Secrets)> {
-        // Missing .env is fine if variables are supplied by the shell.
-        if std::path::Path::new(".env").exists() {
-            dotenvy::from_path(".env").context("Could not read .env")?;
-        }
         let cfg: Self = toml::from_str(&fs::read_to_string("config.toml")
             .context("Copy config.example.toml to config.toml first")?)?;
         cfg.validate()?;
