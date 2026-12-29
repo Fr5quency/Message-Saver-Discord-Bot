@@ -4,6 +4,7 @@ mod config;
 mod dashboard;
 mod database;
 mod logs;
+mod names;
 mod update;
 mod vault;
 mod viewer;
@@ -69,6 +70,7 @@ async fn main() -> Result<()> {
                 name: format!("Bot {slot}"),
                 state: "Starting".into(),
                 saved_this_run: 0,
+                client: None,
                 errors: 0,
             })
             .collect(),

@@ -15,6 +15,8 @@ use std::{
 use tokio::sync::Notify;
 
 const REPO: &str = "Fr5quency/Message-Saver-Discord-Bot";
+// One check per installation, independent of the number of connected bots.
+const CHECK_PERIOD: Duration = Duration::from_secs(180);
 const CURRENT: &str = env!("CARGO_PKG_VERSION");
 #[cfg(windows)]
 const ASSET: &str = "MessageSaverBot-Setup.exe";
@@ -158,25 +160,43 @@ impl Updates {
         else {
             return std::future::pending().await;
         };
-        let mut timer = tokio::time::interval(Duration::from_secs(6 * 3600));
+        self.watch_with(access, &client, CHECK_PERIOD, || async {
+            let url = format!("https://api.github.com/repos/{REPO}/releases/latest");
+            let body = get(&client, url, 2 * 1024 * 1024, 15).await.ok()?;
+            parse_release(&body)
+        })
+        .await
+    }
+
+    async fn watch_with<F: std::future::Future<Output = Option<Offer>>>(
+        &self,
+        access: Access,
+        client: &Client,
+        period: Duration,
+        mut poll: impl FnMut() -> F,
+    ) -> Prepared {
+        let mut timer = tokio::time::interval(period);
         timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         let mut offer: Option<Offer> = None;
         loop {
             tokio::select! {
                 _=timer.tick()=>{
-                    let url=format!("https://api.github.com/repos/{REPO}/releases/latest");
-                    let Ok(body)=get(&client,url,2*1024*1024,15).await else {continue};
-                    let Some(next)=parse_release(&body) else {continue};
-                    let status=self.status();
+                    let Some(next)=poll().await else {continue};
+                    // A decision can arrive while GitHub is responding. Check and
+                    // publish under one lock so an accepted update is never lost.
+                    let mut status=self.notice.lock().unwrap();
                     if status.state=="preparing" || status.version==next.version {continue}
-                    self.set(&next.version,"available");
+                    *status=Notice {version:next.version.clone(),state:"available"};
+                    if access.mode.files() && !access.unlocked() {
+                        println!("Message Saver {}V available. Unlock the terminal for update options.",next.version);
+                    }
                     offer=Some(next);
                 }
                 _=self.changed.notified()=>{
                     if self.status().state!="preparing" {continue}
                     let Some(next)=&offer else {continue};
                     if access.mode.files() { println!("Preparing the verified update. Saving continues during download and setup."); }
-                    match prepare(&client,next).await {
+                    match prepare(client,next).await {
                         Ok(staged)=>{
                             self.set(&next.version,"installing");
                             return staged
@@ -225,6 +245,53 @@ mod tests {
             "assets":[{"name":ASSET,"state":"uploaded","size":3,
             "digest":format!("sha256:{}",hex::encode(digest(&SHA256,b"abc")))}]})
     }
+    #[tokio::test]
+    async fn new_release_during_session_and_ignore_until_next_version() {
+        assert_eq!(CHECK_PERIOD, Duration::from_secs(180));
+        let updates = Updates::default();
+        let client = Client::new();
+        let mut polls = 0;
+        let done = Notify::new();
+        let watch = updates.watch_with(
+            Access::new(crate::access::Mode::Website),
+            &client,
+            Duration::from_millis(10),
+            || {
+                polls += 1;
+                let mut release = sample();
+                // Inspect the previous tick before supplying the next response.
+                let status = updates.status();
+                match polls {
+                    1 => release["tag_name"] = json!(format!("MessageSaver{CURRENT}V")),
+                    2 => {
+                        assert!(status.offered().is_none());
+                        release = json!(null);
+                    }
+                    3 => assert!(status.offered().is_none()),
+                    4 => {
+                        assert_eq!(status.offered(), Some("20.10.0"));
+                        assert!(updates.decide("20.10.0", "ignore"));
+                    }
+                    5 => {
+                        assert_eq!(status.state, "ignored");
+                        release["tag_name"] = json!("MessageSaver20.11.0V");
+                    }
+                    _ => {
+                        assert_eq!(status.offered(), Some("20.11.0"));
+                        done.notify_one();
+                        release = json!(null);
+                    }
+                }
+                std::future::ready(parse_release(release.to_string().as_bytes()))
+            },
+        );
+        tokio::select! {
+            _=watch => panic!("unexpected install"),
+            _=tokio::time::sleep(Duration::from_secs(5)) => panic!("stopped polling"),
+            _=done.notified()=>{},
+        }
+    }
+
     #[test]
     fn only_newer_official_format_stable_versions() {
         let mut r = sample();

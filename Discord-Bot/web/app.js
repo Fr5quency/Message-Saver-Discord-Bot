@@ -10,7 +10,7 @@ async function api(path, options = {}) {
   if (!r.ok) throw new Error(await r.text() || `HTTP ${r.status}`);
   return r;
 }
-let offeredVersion = '', preparing = false;
+let offeredVersion = '', preparing = false, connectedBots = '', missingNames = false;
 function showUpdate(update) {
   const {version, state} = update || {};
   const visible = !!version && ['available', 'failed', 'preparing', 'installing'].includes(state);
@@ -40,7 +40,7 @@ async function decideUpdate(action) {
 $('installUpdate').addEventListener('click',()=>decideUpdate('update'));
 $('ignoreUpdate').addEventListener('click',()=>decideUpdate('ignore'));
 function lock() {
-  showUpdate(null);
+  showUpdate(null); connectedBots = ''; missingNames = false;
   generation++; searchGeneration++; token = ''; offset = 0; filters = {};
   clearInterval(timer); timer = null;
   $('workspace').hidden = true; $('login').hidden = false; $('logout').hidden = true;
@@ -62,7 +62,7 @@ function label(text, cls) {
 }
 function identityCell(username, id) {
   const fragment = document.createDocumentFragment();
-  if (username) fragment.append(label(username, 'username'));
+  fragment.append(label(username || 'Username unavailable', 'username'));
   if (id) fragment.append(label('ID: ' + id, 'identityId'));
   return fragment;
 }
@@ -80,6 +80,9 @@ async function stats() {
   const data=await (await api('/api/stats')).json();
   if(g!==generation)return;
   showUpdate(data.update);
+  const ready = data.bots.filter(b => b.id && b.state === 'Connected').map(b => b.id).join(',');
+  if (ready && ready !== connectedBots && missingNames) messages().catch(report);
+  connectedBots = ready;
   $('count').textContent=data.count; $('botCount').textContent=data.bots.length;
   $('retention').textContent=data.retention_days; $('channels').textContent=data.archive_all_servers ? 'All servers' : `${data.channels} opt-in channel${data.channels===1?'':'s'}`;
   $('bots').replaceChildren();
@@ -91,6 +94,7 @@ async function messages() {
   const data=await (await api(`/api/messages?${params()}`)).json();
   if(g!==generation||s!==searchGeneration)return;
   $('messages').replaceChildren();
+  missingNames = data.rows.some(m => !m.author_name || !m.bot_name);
   data.rows.forEach(m=>row($('messages'),[new Date(m.created*1000).toISOString().slice(0,19).replace('T',' '),locationCell(m),identityCell(m.author_name,m.author),m.content,identityCell(m.bot_name,m.bot)],3));
   if(!data.rows.length)row($('messages'),['No matching records','','','','']);
   $('page').textContent=`Page ${Math.floor(offset/50)+1}`;
@@ -105,7 +109,7 @@ const report=e=>{
 };
 $('loginForm').addEventListener('submit',async e=>{
   e.preventDefault(); generation++; token=$('token').value; $('token').value='';
-  try { await stats(); $('login').hidden=true; $('workspace').hidden=false; $('logout').hidden=false; notify(''); await messages(); clearInterval(timer); timer=setInterval(()=>stats().catch(report),5000); }
+  try { await stats(); $('login').hidden=true; $('workspace').hidden=false; $('logout').hidden=false; notify(''); clearInterval(timer); timer=setInterval(()=>stats().catch(report),5000); await messages(); }
   catch(e){report(e);}
 });
 $('logout').addEventListener('click',lock);

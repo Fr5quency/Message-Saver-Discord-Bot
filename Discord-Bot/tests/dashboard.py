@@ -41,7 +41,7 @@ with sync_playwright() as pw:
         page.set_default_timeout(10000)
         errors = []
         erased = False
-        update=dict(version='2.3.0',state='available')
+        update={}
         page.on('pageerror', lambda e: errors.append(str(e)))
         page.route('**/*', respond)
         page.goto('http://127.0.0.1:8787/')
@@ -52,6 +52,9 @@ with sync_playwright() as pw:
             if val == 'wrong':
                 expect(L('#notice')).to_contain_text('Invalid')
         expect(L('#count')).to_have_text('51')
+        expect(L('#update')).to_be_hidden()
+        update=dict(version='2.3.0',state='available')
+        expect(L('#updateTitle')).to_contain_text('2.3.0V',timeout=10000)
         expect(L('#channels')).to_have_text('All servers' if w == 390 else '1 opt-in channel')
         expect(L('#messages')).to_contain_text('<b>text</b>')
         for value in ['Sample server', 'ID: 100', '#general', 'ID: 200', 'Direct messages','Reader','ID: 901']:
@@ -65,8 +68,8 @@ with sync_playwright() as pw:
         expect(L('#bots')).to_contain_text('ID: 400')
         expect(L('#messages')).to_contain_text('<b>Reader</b>')
         expect(L('#messages b')).to_have_count(0)
-        expect(L('#messages tr').last.locator('td').nth(2)).to_have_text('ID: 303')
-        expect(L('#messages tr').last.locator('td').nth(4)).to_have_text('ID: 404')
+        expect(L('#messages tr').last.locator('td').nth(2)).to_have_text('Username unavailableID: 303')
+        expect(L('#messages tr').last.locator('td').nth(4)).to_have_text('Username unavailableID: 404')
         L('#next').click()
         expect(L('#page')).to_have_text('Page 2')
         L('#prev').click()

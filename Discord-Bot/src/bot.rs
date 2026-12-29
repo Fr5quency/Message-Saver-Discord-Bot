@@ -12,6 +12,8 @@ pub struct BotStatus {
     pub state: String,
     pub saved_this_run: u64,
     pub errors: u64,
+    #[serde(skip)]
+    pub client: Option<(Arc<serenity::cache::Cache>, Arc<serenity::http::Http>)>,
 }
 pub type Statuses = Arc<RwLock<Vec<BotStatus>>>;
 
@@ -63,6 +65,7 @@ impl EventHandler for Handler {
         }
         let mut s = self.statuses.write().await;
         let s = &mut s[self.slot];
+        s.client = Some((ctx.cache.clone(), ctx.http.clone()));
         s.name = ready.user.name.clone();
         s.id = ready.user.id.to_string();
         s.state = "Connected".into();

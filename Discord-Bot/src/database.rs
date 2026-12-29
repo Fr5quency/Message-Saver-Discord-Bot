@@ -59,6 +59,8 @@ CREATE TABLE IF NOT EXISTS messages (
  edited INTEGER NOT NULL, bot TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS msg_created ON messages(created DESC,id DESC);
+CREATE INDEX IF NOT EXISTS msg_author_time ON messages(author,created DESC,id DESC);
+CREATE INDEX IF NOT EXISTS msg_bot_time ON messages(bot,created DESC,id DESC);
 CREATE INDEX IF NOT EXISTS msg_scope ON messages(guild,channel,author);
 CREATE TABLE IF NOT EXISTS server_names(id TEXT PRIMARY KEY,name TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS channel_names(id TEXT PRIMARY KEY,name TEXT NOT NULL);
@@ -264,7 +266,9 @@ impl Db {
                 AND (?3='' OR guild=?3) AND (?4='' OR channel=?4) AND (?5='' OR bot=?5)
                 ORDER BY created DESC,id DESC LIMIT ?6 OFFSET ?7")?;
             let rows = s.query_map(params![cutoff,f.q,f.guild,f.channel,f.bot,limit,f.offset], read_row)?;
-            Ok(rows.collect::<rusqlite::Result<_>>()?)
+            let mut rows = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+            crate::names::from_archive(c, &mut rows, cutoff)?;
+            Ok(rows)
         }).await
     }
 
@@ -462,7 +466,14 @@ mod tests {
         assert_eq!(rows[0].bot_name,"SecondBot");
         assert_eq!(rows[1].author_name,"delta");
         assert_eq!(rows[1].bot_name,"Recorder");
-        assert!(rows[2].author_name.is_empty() && rows[2].bot_name.is_empty());
+        assert_eq!(rows[2].author_name,"new.name");
+        assert_eq!(rows[2].bot_name,"SecondBot");
+        let filtered=db.list(Filter {q:"after".into(),..Default::default()},1,0).await.unwrap();
+        assert_eq!(filtered[0].author_name,"new.name");
+        assert_eq!(filtered[0].bot_name,"SecondBot");
+        // Reading an inferred name must not change the legacy file path.
+        db.edit("1".into(),"2".into(),"31".into(),"still readable".into(),ts+5).await.unwrap();
+        assert!(read_log(&db,&folder.join("31.txt.locked")).contains("still readable"));
         assert_eq!(db.purge_author("3".into()).await.unwrap(),3);
         assert_eq!(std::fs::read_dir(folder).unwrap().count(),0);
         assert_eq!(db.run(|c| Ok(c.query_row("SELECT COUNT(*) FROM message_names",[],|r|r.get::<_,i64>(0))?)).await.unwrap(),0);

@@ -1,4 +1,4 @@
-# Message Saver 2.2.3V. Keep these four settings above any channel blocks.
+# Message Saver 2.2.4V. Keep these four settings above any channel blocks.
 # false = selected channels with member opt-in. No list means no server recording.
 # true = every visible server channel. Obtain approval and notify members first.
 # Switching back removes stored server messages outside the selected list.

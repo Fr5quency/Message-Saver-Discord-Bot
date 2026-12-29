@@ -1,30 +1,20 @@
 <img width="1774" height="887" alt="Message Saver Bot artwork" src="https://github.com/user-attachments/assets/8fd9c5e5-c2f8-4975-9d97-80a2681bb0d3" />
 
-## Message Saver 2.2.3V for Windows, Android (Termux) and Linux
+## Message Saver 2.2.4V for Windows, Android (Termux) and Linux
 
-[Download Windows installer](https://github.com/Fr5quency/Message-Saver-Discord-Bot/releases/download/MessageSaver2.2.3V/MessageSaverBot-Setup.exe) · [Download Termux and Linux installer](https://github.com/Fr5quency/Message-Saver-Discord-Bot/releases/download/MessageSaver2.2.3V/setup-termux.sh)
+[Download Windows installer](https://github.com/Fr5quency/Message-Saver-Discord-Bot/releases/download/MessageSaver2.2.4V/MessageSaverBot-Setup.exe) · [Download Termux and Linux installer](https://github.com/Fr5quency/Message-Saver-Discord-Bot/releases/download/MessageSaver2.2.4V/setup-termux.sh)
 
-### Usernames in protected logs and on the dashboard
+### What's fixed in 2.2.4V
 
-New messages in **Terminal + Logs** or **Both** are organized by server, channel and author. For example, the protected viewer shows the following.
+- **Update alerts while running.** The installed app checks GitHub at startup and every three minutes. You can keep the bot running. The signed-in dashboard refreshes the alert automatically. Terminal users can act on the prompt when unlocked. Offline checks retry on the next cycle.
+- **Readable JSON.** Download **JSON** again. Each message now has its own indented block in one valid JSON array. IDs stay exact and line breaks inside messages are preserved.
+- **Author and recording bot names.** The dashboard shows Discord usernames with IDs. Older messages can use a matching username from the retained archive or a current account lookup through the recording bot. These names may have changed. If a name is unavailable, the ID stays visible. Server nicknames and profile display names are excluded.
 
-```text
-Logs/
-  Study group (123)/
-    general (456)/
-      delta.user (789).txt
-      delta.user (790).txt
-```
+Existing numeric and named protected logs keep their original filenames. Keep your folder private because filenames may contain usernames and IDs. No historical messages are fetched from Discord.
 
-- Click a folder or file in a supported terminal, or use **↑ / ↓** and **Enter**. Press **Backspace** to go back.
-- The dashboard shows the author's Discord username beside their ID and the recording bot's username beside its ID. Usernames are captured when a message is saved. Server nicknames and profile display names are excluded.
-- Earlier numeric log files still open. Older messages without stored usernames show IDs only. No history is downloaded.
+### Update from 2.2.2V or 2.2.3V
 
-**Privacy note** — The disk file is `delta.user (789).txt.locked`. Message contents stay encrypted, but usernames and IDs are visible to anyone who can list the files. Keep your setup folder private.
-
-### Update from 2.2.2V
-
-Back up `.env`, `config.toml`, `data` and `Logs` privately. The installed bot checks for releases at startup and every six hours. Keep the app open while the update runs.
+Back up `.env`, `config.toml`, `data` and `Logs` privately. These older versions check at startup and every six hours. Restart once to check sooner. The three-minute interval starts after you install 2.2.4V.
 
 - **Dashboard** — Sign in and click **Update** or **Ignore**.
 - **Windows terminal** — Choose **Yes** to update or **No** to ignore.
@@ -42,7 +32,7 @@ For manual upgrades, stop all running copies first. Back up `.env`, `config.toml
 
 1. Download and run **MessageSaverBot-Setup.exe**. The installer is unsigned. For an upgrade, choose the same installation folder.
 2. Open **Start → Message Saver Bot V2 → Open Setup Folder**. For a first install, follow **First setup** below.
-3. Open **Start → Message Saver Bot V2 → Start Bot** and check for **2.2.3V**. Use **Open Protected Logs** to browse offline.
+3. Open **Start → Message Saver Bot V2 → Start Bot** and check for **2.2.4V**. Use **Open Protected Logs** to browse offline.
 
 ### Android with Termux
 
@@ -57,7 +47,7 @@ For manual upgrades, stop all running copies first. Back up `.env`, `config.toml
 
    ```bash
    cd ~
-   curl -fL https://github.com/Fr5quency/Message-Saver-Discord-Bot/releases/download/MessageSaver2.2.3V/setup-termux.sh -o setup-termux-2.2.3.sh && bash setup-termux-2.2.3.sh
+   curl -fL https://github.com/Fr5quency/Message-Saver-Discord-Bot/releases/download/MessageSaver2.2.4V/setup-termux.sh -o setup-termux-2.2.4.sh && bash setup-termux-2.2.4.sh
    ```
 
 3. Keep Termux open while the bot builds. When installation finishes, follow **First setup** if needed, then run the launcher.
@@ -75,11 +65,11 @@ For manual upgrades, stop all running copies first. Back up `.env`, `config.toml
    sudo apt install build-essential curl tar sed coreutils nano
    ```
 
-2. After installing Rust, open a new terminal and run the following as your normal user. The installer downloads the fixed 2.2.3V source, runs the tests and builds locally.
+2. After installing Rust, open a new terminal and run the following as your normal user. The installer downloads the fixed 2.2.4V source, runs the tests and builds locally.
 
    ```bash
    cd ~
-   curl -fL https://github.com/Fr5quency/Message-Saver-Discord-Bot/releases/download/MessageSaver2.2.3V/setup-termux.sh -o setup-termux-2.2.3.sh && bash setup-termux-2.2.3.sh
+   curl -fL https://github.com/Fr5quency/Message-Saver-Discord-Bot/releases/download/MessageSaver2.2.4V/setup-termux.sh -o setup-termux-2.2.4.sh && bash setup-termux-2.2.4.sh
    ```
 
 3. Follow **First setup** if needed, then run the launcher.
@@ -104,7 +94,7 @@ nano config.toml
 
 ### Check the installation
 
-The startup menu should show **Message Saver 2.2.3V**. In modes **2** and **3**, open the [local dashboard](http://127.0.0.1:8787) on the same device if using the default port. To open existing logs in Termux or Linux without starting another bot, choose **4** or run the following command.
+The startup menu should show **Message Saver 2.2.4V**. In modes **2** and **3**, open the [local dashboard](http://127.0.0.1:8787) on the same device if using the default port. To open existing logs in Termux or Linux without starting another bot, choose **4** or run the following command.
 
 ```bash
 bash ~/.local/share/message-saver-bot/start-bot.sh --logs

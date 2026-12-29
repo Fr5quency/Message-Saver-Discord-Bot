@@ -57,9 +57,11 @@ async fn stats(State(a): State<App>) -> ApiResult {
 }
 async fn messages(State(a): State<App>,Query(f): Query<Filter>) -> ApiResult {
     validate(&f)?;
-    let rows = a.db.list(f,51,cutoff(&a)).await.map_err(internal)?;
+    let mut rows = a.db.list(f,51,cutoff(&a)).await.map_err(internal)?;
     let more = rows.len()>50;
-    Ok(Json(json!({"rows":rows.into_iter().take(50).collect::<Vec<_>>(),"more":more})).into_response())
+    rows.truncate(50);
+    crate::names::from_discord(&a.statuses, &mut rows).await;
+    Ok(Json(json!({"rows":rows,"more":more})).into_response())
 }
 #[derive(Deserialize)]
 struct Purge { author: String }
@@ -72,11 +74,16 @@ async fn purge(State(a): State<App>, Json(p): Json<Purge>) -> ApiResult {
 fn safe_cell(s: &str) -> String { format!("'{s}") }
 async fn export_json(State(a): State<App>,Query(mut f): Query<Filter>) -> ApiResult {
     validate(&f)?; f.offset=0;
-    let rows = a.db.list(f,10001,cutoff(&a)).await.map_err(internal)?;
+    let mut rows = a.db.list(f,10001,cutoff(&a)).await.map_err(internal)?;
     if rows.len()>10000 {return Err((StatusCode::PAYLOAD_TOO_LARGE,"Narrow your filters to at most 10000 rows"));}
+    crate::names::from_discord(&a.statuses, &mut rows).await;
+    let mut body=tokio::task::spawn_blocking(move || serde_json::to_vec_pretty(&rows))
+        .await.map_err(|e|internal(e.into()))?.map_err(|e|internal(e.into()))?;
+    body.push(b'\n');
     let mut h=HeaderMap::new();
+    h.insert(header::CONTENT_TYPE,HeaderValue::from_static("application/json; charset=utf-8"));
     h.insert(header::CONTENT_DISPOSITION,HeaderValue::from_static("attachment; filename=archive.json"));
-    Ok((h,Json(rows)).into_response())
+    Ok((h,body).into_response())
 }
 async fn export_csv(State(a): State<App>,Query(mut f): Query<Filter>) -> ApiResult {
     validate(&f)?; f.offset=0;
@@ -122,4 +129,54 @@ pub async fn serve(db: Db,cfg: Arc<Config>,statuses: Statuses,secret: String,mod
     }
     axum::serve(listener,app).await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::bot::BotStatus;
+
+    #[tokio::test]
+    async fn legacy_dashboard_and_multiline_download() {
+        let db = Db::open(":memory:").unwrap();
+        let ts = now();
+        db.run(move |c| {
+            c.execute("INSERT INTO messages VALUES
+                ('9007199254740993','1','2','3',?1,?2,?2,'4'),
+                ('11','1','2','3','newer',?3,?3,'5'),
+                ('12','1','2','9','unknown',?2,?2,'7')",
+                ("hello\n\"one\" 🌙",ts-1,ts))?;
+            c.execute("INSERT INTO message_names VALUES('11','delta.user','OriginalBot')",[])?;
+            Ok(())
+        }).await.unwrap();
+        let bot = BotStatus {
+            slot: 1, id: "4".into(), name: "ConnectedBot".into(), state: "Connected".into(),
+            saved_this_run: 0, errors: 0, client: None,
+        };
+        assert!(json!(bot).get("client").is_none());
+        let app = App {
+            db, cfg: Arc::new(toml::from_str("port=8787\nretention_days=7").unwrap()),
+            statuses: Arc::new(tokio::sync::RwLock::new(vec![bot])),
+            secret: Arc::from("test"), updates: Default::default(),
+        };
+        let response = export_json(State(app.clone()), Query(Filter::default())).await.unwrap();
+        assert_eq!(response.headers()[header::CONTENT_TYPE], "application/json; charset=utf-8");
+        assert_eq!(response.headers()[header::CONTENT_DISPOSITION], "attachment; filename=archive.json");
+        let bytes = axum::body::to_bytes(response.into_body(), 65536).await.unwrap();
+        let text = std::str::from_utf8(&bytes).unwrap();
+        assert_eq!(text.matches("\n  {\n").count(), 3);
+        assert!(text.ends_with("\n]\n"));
+        let rows: serde_json::Value = serde_json::from_str(text).unwrap();
+        assert_eq!(rows[0]["bot_name"], "OriginalBot");
+        assert_eq!(rows[1]["id"], "9007199254740993");
+        assert_eq!(rows[1]["content"], "hello\n\"one\" 🌙");
+        assert_eq!(rows[1]["author_name"], "delta.user");
+        assert_eq!(rows[1]["bot_name"], "ConnectedBot");
+        assert_eq!(rows[2]["author_name"], "");
+        assert_eq!(rows[2]["bot_name"], "");
+        let page = messages(State(app), Query(Filter::default())).await.unwrap();
+        let bytes = axum::body::to_bytes(page.into_body(), 65536).await.unwrap();
+        let data: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(data["rows"],rows);
+    }
 }

@@ -1,4 +1,4 @@
-# Verifying Message Saver 2.2.3V
+# Verifying Message Saver 2.2.4V
 
 [GitHub Actions](https://github.com/Fr5quency/Message-Saver-Discord-Bot/actions/workflows/rust.yml) runs Windows and Linux builds, unit tests, SQL checks and Clippy. Chrome exercises the dashboard using synthetic data at desktop and mobile widths. It checks authentication, server and channel labels, DM labels, filters, pagination, downloads, purge and locking.
 
@@ -6,11 +6,13 @@ The Windows job creates an NSIS installer, compares the installed executable wit
 
 ## Username and file checks
 
+The dashboard endpoint test compares the web rows and the downloaded JSON array, including IDs larger than JavaScript’s safe integer range, line breaks, missing accounts, a connected bot and a username recovered from another message. The archive test checks filtered results and editing a numeric log after reading an inferred name.
+
 Use an authorized test account with a server nickname different from its username. Save two messages in Both mode and verify the server and channel ID folders, the two username and message ID filenames, and both usernames and IDs on the dashboard. Check an older numeric file in the same folder. Try clicking and using Enter. Rename the channel, edit a message and then opt out. Confirm both files and their username records disappear. Run these checks with synthetic data only.
 
 ## Updater tests
 
-The Rust tests check stable release selection, digest and size matching, stale requests, defaults, original tokens, channel settings and rollback. Dashboard tests simulate both choices. After building each installer, CI explicitly runs the otherwise skipped `upgrade_running_copy` test with a disposable running executable. It stages the real installer in a folder containing spaces, checks the new version and merged settings, replaces the live executable and verifies synthetic data and logs remain unchanged.
+The Rust tests check stable release selection, digest and size matching, stale requests, defaults, original tokens, channel settings and rollback. A simulated running session checks that a failed poll recovers, an ignored version stays dismissed and the next version appears. Dashboard tests introduce a release after sign-in and exercise both choices without reloading. After building each installer, CI explicitly runs the otherwise skipped `upgrade_running_copy` test with a disposable running executable. It stages the real installer in a folder containing spaces, checks the new version and merged settings, replaces the live executable and verifies synthetic data and logs remain unchanged.
 
 Keep future installers compatible with the updater. Use a stable `MessageSaverX.Y.ZV` release tag and the same two filenames. Windows must support `/S /STAGE /D=path` without changing live shortcuts. The shell script must support `--stage path` for the pinned source. Keep `--version` and `--check-update-settings` available without a Discord login. Compare the pinned revision against the release source and test both artifacts before publishing.
 
