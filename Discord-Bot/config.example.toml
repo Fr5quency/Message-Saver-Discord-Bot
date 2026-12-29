@@ -1,13 +1,16 @@
-# Only enable after approval and notice in every server the bots can access.
-# true archives new text in all visible server channels, including future ones.
-# false keeps the V2 channel list and member opt-in requirement.
+# Message Saver 2.2V. Keep these four settings above any channel blocks.
+# false = selected channels with member opt-in. No list means no server recording.
+# true = every visible server channel. Obtain approval and notify members first.
+# Switching back removes stored server messages outside the selected list.
 archive_all_servers = false
-# Direct messages sent to the bot require a separate sender opt-in.
+
+# DMs sent directly to the bot require a separate notice and sender opt-in.
 save_dms = false
 retention_days = 7
 port = 8787
 
-# Only used when archive_all_servers is false. Add a block per channel.
+# For selected channels, uncomment all three lines and replace both IDs.
+# Repeat for each permitted channel. Members use !archive-optin there.
 # [[channels]]
 # guild = "YOUR_SERVER_ID"
 # channel = "YOUR_CHANNEL_ID"

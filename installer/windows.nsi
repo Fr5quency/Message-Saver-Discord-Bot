@@ -8,7 +8,7 @@ RequestExecutionLevel user
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
-!define MUI_FINISHPAGE_TEXT "Open Message Saver Bot V2 in the Start menu and select Open Setup Folder.$\r$\n$\r$\nFill in .env and config.toml before using Start Bot. Choose Terminal, Website or Both on startup. See README.md for separate tokens and optional DM saving."
+!define MUI_FINISHPAGE_TEXT "Open Message Saver Bot V2 in the Start menu and select Open Setup Folder.$\r$\n$\r$\nEdit .env and config.toml before starting. Leave TERMINAL_TOKEN blank for first setup only. See README.md for all four menu choices."
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_LANGUAGE "English"
 Section "Message Saver Bot V2"

@@ -1,45 +1,79 @@
 # Message Saver Discord Bot · 2.2V
 
-Save new Discord messages on your device. Choose the terminal, a local dashboard or both when you start the bot. Supports multiple official bot accounts and keeps one record when several bots receive the same message.
+Save new Discord messages on your device in encrypted files, a local dashboard, or both. You choose the output each time you start the bot.
 
-[Windows installer](https://github.com/Fr5quency/Message-Saver-Discord-Bot/releases/download/MessageSaver2.2V/MessageSaverBot-Setup.exe) · [Android and Linux installer](https://github.com/Fr5quency/Message-Saver-Discord-Bot/releases/download/MessageSaver2.2V/setup-termux.sh) · [Upgrade guide](MIGRATION.md)
+[Windows installer](https://github.com/Fr5quency/Message-Saver-Discord-Bot/releases/download/MessageSaver2.2V/MessageSaverBot-Setup.exe) · [Termux and Linux installer](https://github.com/Fr5quency/Message-Saver-Discord-Bot/releases/download/MessageSaver2.2V/setup-termux.sh) · [Updating an existing installation](MIGRATION.md)
 
-## 1. Install or update
+**Already installed?** [Set up your tokens](#tokens) → [choose which messages to save](#recording) → [start the bot](#startup).
 
-- **Windows** — Stop any running copy. Run the unsigned installer, then open **Start → Message Saver Bot V2 → Open Setup Folder**. The default folder is `%LOCALAPPDATA%\MessageSaverBotV2`. Reinstallation preserves local settings. Uninstalling leaves your settings and data.
-- **Android / Termux** — Install [Termux](https://f-droid.org/packages/com.termux/). Run `pkg install rust clang make curl tar`, then `termux-setup-storage`. Download the shell installer and run `bash ~/storage/downloads/setup-termux.sh`.
-- **Linux** — Install Rust, Cargo, a C compiler, curl and tar. From the download folder run `bash setup-termux.sh`. Both shell installs download a pinned source revision, test it and compile locally. The setup folder is `~/.local/share/message-saver-bot`.
+## Installation
 
-## 2. Set up your bot and tokens
+### Windows
 
-Open the [Discord Developer Portal](https://discord.com/developers/applications), select your bot and enable **Message Content Intent** on the Bot page. Grant only **View Channel** and **Send Messages** where authorized. Keep private channels inaccessible to the bot. Never use a personal Discord account token.
+1. Run `MessageSaverBot-Setup.exe`. The installer is unsigned. The Windows version includes the compiled bot.
+2. Open **Start → Message Saver Bot V2 → Open Setup Folder**. The shortcut still says **V2** in 2.2V. The default location is `%LOCALAPPDATA%\MessageSaverBotV2`.
+3. Edit the existing `.env` and `config.toml` files in that folder. Keep their exact names, without a `.txt` extension.
 
-Edit `.env` in your setup folder, using the example as a guide. Keep these values private. For multiple bots, separate their tokens with commas. There is no fixed slot limit in the app. Available memory and Discord limits still apply.
+### Android with Termux
 
-```dotenv
-DISCORD_BOT_TOKENS=replace_with_official_bot_token
-DASHBOARD_TOKEN=replace_with_a_random_dashboard_secret
-TERMINAL_TOKEN=
+Install [Termux](https://f-droid.org/packages/com.termux/) and download `setup-termux.sh` to Downloads. Run these commands in Termux and grant storage access when prompted.
+
+```bash
+pkg install rust clang make curl tar
+termux-setup-storage
+bash ~/storage/downloads/setup-termux.sh
+cd ~/.local/share/message-saver-bot
 ```
 
-**Website or Both** requires a random dashboard token of 32–128 ASCII letters, digits, hyphens or underscores. Generate it with a password manager. Terminal-only users may leave the dashboard token blank.
+### Linux
 
-**Terminal or Both** asks you to create a different terminal token at first launch. Leave `TERMINAL_TOKEN=` blank, generate another random 32–128 character value with the same allowed characters and enter it twice at the hidden prompts. Save the actual token in your password manager. The program stores a salt and verification value under `TERMINAL_TOKEN` in `.env`. Keep that line intact on updates. **Back up the updated .env privately. You need both the terminal token and this verifier to read your encrypted logs.**
+Install Rust, Cargo, a C compiler, curl and tar. From the folder containing the downloaded script, run the following commands.
 
-## 3. Choose what to save
+```bash
+bash setup-termux.sh
+cd ~/.local/share/message-saver-bot
+```
 
-Put the settings at the top of `config.toml`, before any `[[channels]]` blocks. Never repeat the same setting. Restart after edits.
+The shell installer downloads a pinned revision and builds the bot locally. Allow time and space for compilation. On both Linux and Termux, edit `.env` and `config.toml` in `~/.local/share/message-saver-bot`.
+
+## Tokens
+
+In the [Discord Developer Portal](https://discord.com/developers/applications), select your bot and enable **Message Content Intent** on the **Bot** page. Add the bot to your server with **View Channel** and **Send Messages** in the approved channels. Limit who can invite it and which channels it can see.
+
+On a fresh install, open `.env`. Fill in the existing lines according to your output choice. Keep all tokens private.
+
+| Setting | What goes here |
+| --- | --- |
+| `DISCORD_BOT_TOKENS` | Your official Discord bot token. For multiple bots, separate distinct tokens with commas on one line. Never use a personal account token. |
+| `DASHBOARD_TOKEN` | For **2** or **3**, generate a random secret in a password manager and paste it after the equals sign. You can leave it blank for **1**. |
+| `TERMINAL_TOKEN` | **Leave blank on first setup.** When you first choose **1** or **3**, the bot prompts you to create and confirm a separate token. Input is hidden. |
+
+Use **32–128 characters** for each local token. Allowed characters are English letters, digits, `-` and `_`. Use a different secret for each purpose.
+
+> **Already have a line starting with `TERMINAL_TOKEN=v1:`?** Keep it intact. This is the verification data the bot writes after setup. Enter your original terminal token when prompted. Back up the updated `.env` privately and keep the original token in your password manager. You need both to open protected logs.
+
+## Recording
+
+**A fresh installation saves no messages until you configure a source.** Open `config.toml`. Edit these settings in place above the first `[[channels]]` block. Each key should appear only once. The installer defaults are shown below.
 
 ```toml
-archive_all_servers = true
+archive_all_servers = false
 save_dms = false
 retention_days = 7
 port = 8787
 ```
 
-**Automatic server archiving** saves new text from members, bots and webhooks across all channels visible to any connected bot, including newly accessible channels. There is no channel list or member opt-in requirement in this mode. Obtain permission from each server administrator, restrict who can invite the bot and notify members before enabling it. Tell them what is stored, who can read and export messages, the retention period, how to opt out and who handles deletion requests.
+Choose one server mode. The DM setting is independent. Restart the bot after changing settings.
 
-**Selected channels** are the default. Set `archive_all_servers = false` and add one block per permitted channel. Enable Developer Mode in Discord to copy IDs. Replace these examples with your own IDs.
+### All visible server channels
+
+With permission from every affected server administrator, inform members about recording, access, exports, retention and how to opt out. Then change **one existing line** to `archive_all_servers = true`. No channel IDs or individual opt-in commands are required in this mode.
+
+This covers new text from members, bots and webhooks in every server channel visible to any connected bot, including channels it gains access to later. Existing opt-outs still apply. The bot ignores the channel list for recording, but any blocks left in the file must still contain valid IDs.
+
+### Selected channels
+
+Keep `archive_all_servers = false`. Enable Developer Mode in Discord and copy the server and channel IDs. Add a block like this for each approved channel, keeping the quotes and replacing both example numbers.
 
 ```toml
 [[channels]]
@@ -47,47 +81,61 @@ guild = "123456789012345678"
 channel = "234567890123456789"
 ```
 
-Only members who use `!archive-optin` in that channel are recorded in this mode. **Switching back to selected channels removes all stored server messages outside the list on startup. An empty list clears all server messages.**
+Members start saving their own future messages with `!archive-optin` in that channel. Bot and webhook posts are excluded in this mode.
 
-**Direct messages** are separate and off by default. Set `save_dms = true` to let people opt in to saving text sent directly to the bot. The first DM prompts a notice. The sender must reply with `!archive-optin` before new messages are saved. Automatic server archiving never enables DMs. The bot cannot see other people's conversations. Disabling DMs stops collection and clears active DM permissions on restart. Previously saved DM records expire on schedule or can be purged.
+> **Before switching back from all servers**, check your list. On startup, selected-channel mode removes archived server messages outside the list. An empty list clears all stored server messages.
 
-## 4. Start and choose an output
+### DMs sent directly to the bot
 
-Run **Start Bot** on Windows or `bash ~/.local/share/message-saver-bot/start-bot.sh` on Linux or Termux. Choose a number at startup.
+1. Set `save_dms = true` and restart. This works independently of the server mode.
+2. Have the sender message the bot privately. A new sender receives a notice. Their first message is not archived.
+3. After the notice, the sender can reply `!archive-optin`, wait two seconds and send a new message. They can use `!archive-optout` to stop and remove their saved messages in that DM.
 
-| Choice | Terminal and files | Website |
-|---|---|---|
-| 1 · Terminal | Yes | Off |
-| 2 · Website | Off | Yes |
-| 3 · Both | Yes | Yes |
+The bot cannot read private conversations between other users. Disabling DM saving clears active DM opt-ins on restart. Previously saved DMs remain until expiry or purge.
 
-Each connection shows the bot number and name in terminal modes. The terminal asks for its own token before connecting and locks hourly while connected. Background saving continues. Unlocking restores the previous terminal view. Screen locking depends on terminal support for alternate screens. It cannot secure OS scrollback, screenshots or other copies. Lock your device when away.
+## Startup
 
-## Protected Logs
+On Windows choose **Start → Message Saver Bot V2 → Start Bot**. On Linux or Termux run `bash ~/.local/share/message-saver-bot/start-bot.sh`. Enter one number when prompted.
 
-Open **Start → Message Saver Bot V2 → Open Protected Logs** on Windows, select **4** in a new console, or run `bash ~/.local/share/message-saver-bot/start-bot.sh --logs` on Linux or Termux. Use the same terminal token. Browse using the arrow keys and Enter. Backspace goes up a level and Q closes the viewer. It closes automatically after an hour.
+| Number | Menu choice | What happens |
+| --- | --- | --- |
+| **1** | Terminal + Logs folder | Enter your terminal token. Messages print in the console and each new saved message gets an encrypted file. The website stays off. |
+| **2** | Website only | Open the dashboard and enter your dashboard token. Windows closes the console after the local server starts. No new log files are created. |
+| **3** | Both | Unlock the terminal first. Use the separate dashboard token in your browser. Both outputs receive new messages. |
+| **4** | Open protected logs | Enter your original terminal token to browse existing files. This opens the viewer without starting another bot. |
 
-Example on disk — `Logs/Study group (ID 123)/general (ID 456)/789.txt.locked`. The viewer decrypts a single message in memory and shows it as `789.txt`. Bot DMs have their own Direct Messages folder. Windows reserves the colon, so folder labels use a space after ID. Unsupported characters are replaced and long names shortened. Folder names update on the next saved message after a rename.
+**Check your setup.** Run `!ping` in an enabled server channel. Use `!archive-info` to check its recording mode. In selected-channel mode, send `!archive-optin` and wait two seconds. Send a new test message. Look for it in the terminal or use **Search** on the dashboard. If several bots see the same message, the archive keeps one record.
 
-Explorer can list the folders, names and IDs. Only file contents are encrypted. Existing plaintext logs from 1.1V remain outside this system. Protect old logs separately. Website-only sessions cannot rewrite a previous encrypted copy after an edit, so they remove the stale file. In Both mode the dashboard database holds a separate readable copy. Use disk encryption and a private OS account.
+### Protected logs
 
-## Website
+Open **Open Protected Logs** in the Windows Start menu, choose **4** in a new console, or run `bash ~/.local/share/message-saver-bot/start-bot.sh --logs`. Browse with **↑ / ↓**, press **Enter** to open an item, **Backspace** to go back and **Q** to quit. The viewer exits after an hour.
 
-In website modes open [127.0.0.1:8787](http://127.0.0.1:8787) on the same device. Use your configured port if different. On Windows the console detaches in website-only mode. Keep the dashboard local. Do not forward the port. The dashboard keeps its token in tab memory until lock, reload or tab close. The hourly terminal lock does not lock the website.
+For example, `Logs/Study group (ID 123)/general (ID 456)/789.txt.locked` appears as `789.txt` in the viewer. Bot DMs use the **Direct Messages** folder. Folder names update on the next saved message after a rename. Explorer can list names and IDs. The viewer decrypts message contents in memory.
 
-The dashboard shows server and channel names with IDs. Names reflect the most recent archived message in each location. Older messages may have only IDs until the next message arrives. Search results are paginated. JSON and CSV downloads use the last applied filters with a 10,000-record limit. Delete downloaded copies separately.
+In modes **1** and **3**, the terminal locks hourly while connected. Background saving continues. Unlocking restores the previous screen on terminals that support alternate screens. Lock your device to protect scrollback and other copies.
 
-## Commands and privacy
+### Local dashboard
 
-- `!ping` checks connectivity.
-- `!archive-info` explains the current mode.
-- `!archive-optin` allows future text in this channel or DM. Wait at least one second after opting in.
-- `!archive-optout` stops saving and removes your archived messages here. The dashboard can purge an author across all servers and DMs.
+In modes **2** and **3**, open [http://127.0.0.1:8787](http://127.0.0.1:8787) on the same device. If you changed `port`, use that port. Keep the dashboard local. Its token stays in the tab until you lock, reload or close it. The hourly terminal lock leaves the website session active.
 
-Only new text is captured. Files, embed bodies, archive commands and previous versions are excluded. Edits replace saved text and observed deletions remove it. No history is imported. Events missed while offline cannot be recovered. Events received out of order can occasionally produce missing or stale records. Use 1–30 days of retention. Expiry runs at startup and every minute while running. Backups, exports and terminal history are outside this cleanup.
+The dashboard shows server and channel names with their IDs when available. Older records can show unknown names until the next saved message. Statistics refresh every five seconds. Use **Search** to refresh results. CSV and JSON downloads use the last applied filters and allow up to 10,000 matching records.
 
-Use private device accounts and encrypted storage. Protect `.env`, `Logs` and `data/archive.sqlite`. Website modes store message text in local SQLite. Terminal-only mode uses SQLite for IDs, names, timestamps, preferences and file tracking. It does not add message bodies to the dashboard. Existing website records remain subject to retention.
+## Troubleshooting
+
+| Symptom | What to check |
+| --- | --- |
+| Windows closes immediately | Open the setup folder, type `cmd` in the Explorer address bar, press Enter and run `discord_client.exe`. Read the error there. After choosing **2**, try the dashboard first. |
+| Dashboard token error | Check its length, allowed characters and that it differs from all bot tokens. Restart after saving `.env`. |
+| Terminal asks for a token again | Use your original terminal token. Never paste the saved `v1:` value into the prompt. If the verifier is missing, restore the original private backup. |
+| Bot connects but nothing appears | Check Message Content Intent, channel permissions, the two recording settings and whether opt-in is required. Try a new text message after the bot connects. |
+
+## Storage and removal
+
+- `!archive-optout` stops saving and removes the sender’s recorded messages in the current channel or DM. Dashboard purge removes an author’s records across servers and DMs. A later opt-in applies to that conversation only.
+- Set `retention_days` to 1–30 and `port` to 1024–65535. Cleanup runs at startup and every minute. Protect `.env`, `Logs` and `data/archive.sqlite` with private account permissions and encrypted storage.
+- Terminal-only mode uses SQLite for names, IDs, timestamps, preferences and file tracking. Website and Both store message bodies in SQLite outside log-file encryption. Existing website records remain subject to retention. Website-only mode removes a stale encrypted copy if it receives an edit it cannot re-encrypt.
+- The bot saves new text while online. It excludes attachments, embed bodies and archive commands. Observed edits replace text and observed deletions remove records. Missed or out-of-order events can leave gaps or stale text. Backups, screenshots, terminal history and exports require separate cleanup.
 
 ## Building from source
 
-Install stable Rust and a C compiler. In `Discord-Bot`, copy the example files to `.env` and `config.toml` on a fresh setup. Configure them as above. Run `cargo test` and `cargo run --release`. To install from a local checkout on Linux, run `bash setup-termux.sh .` from the repository root. See [verification](VERIFICATION.md).
+Install stable Rust and a C compiler. In `Discord-Bot`, copy `.env.example` to `.env` and `config.example.toml` to `config.toml` only for a fresh setup. Configure the files above, then run `cargo test` and `cargo run --release`. On Linux you can also install a local checkout with `bash setup-termux.sh .` from the repository root. See [verification](VERIFICATION.md).

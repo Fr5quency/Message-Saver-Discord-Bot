@@ -58,7 +58,9 @@ exec ./discord_client "$@"
 START
 install -m 700 -- "$work/start-bot.sh" "$dest/start-bot.sh"
 printf '\nInstalled to %s\n' "$dest"
-printf '%s\n' 'Edit .env and config.toml locally before starting. Get permission and disclose archiving in each server before use. Bot DMs require save_dms = true and sender opt-in.'
-printf '%s\n' 'Optional in config.toml above [[channels]]: archive_all_servers = true (all visible server text). See README.md.'
+printf '%s\n' 'Edit .env and config.toml in the setup folder. See README.md for all four choices.'
+printf '%s\n' 'Leave TERMINAL_TOKEN blank for first setup only. Preserve any existing v1: value.'
+printf '%s\n' 'By default no channels are selected. Bot DMs require save_dms = true and sender opt-in.'
 printf 'Start with: bash %q\n' "$dest/start-bot.sh"
-printf '%s\n' 'Website or Both (same device): http://127.0.0.1:8787'
+printf 'Open protected logs: bash %q --logs\n' "$dest/start-bot.sh"
+printf '%s\n' 'Website only or Both uses http://127.0.0.1:8787 unless you change the port.'

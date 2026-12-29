@@ -1,10 +1,29 @@
-# Upgrade to 2.2V
+# Updating Message Saver to 2.2V
 
-1. Stop every active copy before replacing files. Preserve any authorized backup privately on encrypted storage.
-2. Install the new build in the existing folder. Your `.env`, `config.toml` and data stay in place. Compare the updated example files with your existing settings.
-3. Follow the [token setup](README.md#2-set-up-your-bot-and-tokens) for Terminal or Both. Website-only users can keep their current dashboard token. For first-time terminal enrollment, leave TERMINAL_TOKEN blank. Back up .env privately after the verifier is created. Existing plaintext files are not encrypted retroactively.
-4. Keep `archive_all_servers = true` for automatic server archiving. Changing it to false removes stored server messages outside your selected channel list on restart, including all server messages if the list is empty.
-5. To offer DM saving, add `save_dms = true` above the first channel block. Each sender must opt in after receiving the notice. Leave it off to skip DMs.
-6. Start the bot and select 1, 2 or 3. Website records from previous versions keep their IDs and gain names when new messages arrive. Modes apply to new messages. Old messages are not copied into another output.
+For a first installation, use the [setup guide](README.md#installation).
 
-Moving from 1.1V? Use the official bot tokens in `.env`, separated by commas. Do not upload old logs or `token.txt`. Rotate any exposed tokens. There is no automatic import of older logs.
+## Before you install
+
+1. Stop all running copies. Use **Ctrl+C** in an active terminal. If Windows detached the console in Website mode, close the relevant `discord_client.exe` process in Task Manager.
+2. Back up your existing `.env`, `config.toml`, `data` and `Logs` privately on encrypted storage. Preserve the original terminal token separately if you already set one.
+3. Install [2.2V](https://github.com/Fr5quency/Message-Saver-Discord-Bot/releases/tag/MessageSaver2.2V) in the same folder. Both installers preserve existing configuration files. Compare the new examples with your settings instead of replacing your files.
+
+## Check your settings before restarting
+
+| Setting | What to keep or change |
+| --- | --- |
+| `DISCORD_BOT_TOKENS` | Keep your distinct official bot tokens on one comma-separated line. |
+| `DASHBOARD_TOKEN` | Keep your existing dashboard token for **Website only** or **Both** if it meets the [token requirements](README.md#tokens). |
+| `TERMINAL_TOKEN` | Leave blank or absent for the first **Terminal** or **Both** setup. Create the terminal token twice at the hidden prompts. Once the bot writes a `v1:` value, preserve that line and back up the updated `.env`. |
+| `archive_all_servers` | Keep `true` if you already use automatic archiving with authorization and notice. False or absent selects the channel list and requires individual opt-ins. |
+| `save_dms` | False or absent keeps DM saving off. Set it to `true` to offer [sender opt-in for DMs](README.md#dms-sent-directly-to-the-bot). |
+
+Put both recording switches above any `[[channels]]` blocks in `config.toml`. Keep one copy of each setting. **Switching to selected channels deletes server messages outside the list on restart. An empty list clears all server messages.**
+
+## Start 2.2V
+
+Choose **1** for Terminal + Logs folder, **2** for Website only or **3** for Both. **4** opens protected logs without running a bot. Follow the [startup check](README.md#startup). The output choice applies to new messages. Existing dashboard messages are not copied into encrypted files. Older records gain location names as new messages arrive.
+
+## If you previously used plain text logs
+
+Move official bot tokens into `.env` and rotate any exposed tokens. Keep earlier plaintext files private and separate. The current viewer reads 2.2V encrypted files only. It does not import or encrypt earlier logs. If a previous 2.2V installation already has protected logs, restore its original `.env` verifier before attempting to unlock them.
