@@ -1,4 +1,4 @@
-# Message Saver 2.3.2V. Keep these settings above any channel blocks.
+# Message Saver 2.4.0V. Keep these settings above any channel blocks.
 # false = selected channels with member opt-in. No list means no server recording.
 # true = every visible server channel. Obtain approval and notify members first.
 # Switching back removes stored server messages outside the selected list.
@@ -12,8 +12,22 @@ port = 8787
 # "On" installs verified updates and restarts in the same mode. "Off" keeps Update / Ignore.
 auto-update = "Off"
 
+# Optional settings. Omit backups and desktop_notifications to use .env.
+terminal_lock_minutes = 60
+low_disk_mb = 512
+# backups = true
+# desktop_notifications = true
+
 # For selected channels, uncomment all three lines and replace both IDs.
 # Repeat for each permitted channel. Members use !archive-optin there.
 # [[channels]]
 # guild = "YOUR_SERVER_ID"
 # channel = "YOUR_CHANNEL_ID"
+
+# Profile numbers follow the token order. A profile can only restrict global access.
+# [[profiles]]
+# slot = 1
+# record = true
+# save_dms = false
+# retention_days = 3
+# channels = ["CHANNEL_ID"]

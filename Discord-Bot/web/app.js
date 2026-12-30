@@ -4,7 +4,7 @@ const build=document.querySelector('.version').textContent.replace(/V$/,'');
 const reloadKey='message-saver.reload';
 let refreshing=false, automatic=false, disconnected=0;
 let token = '', offset = 0, filters = {}, generation = 0, searchGeneration = 0, timer = null;
-const notify = text => { $('notice').textContent = text; };
+const notify = text => { $('notice').textContent = tr(text); };
 async function api(path, options = {}) {
   const g = generation;
   const r = await fetch(path, {...options, cache:'no-store',redirect:'error', headers:{Authorization:`Bearer ${token}`, ...(options.headers || {})}});
@@ -24,10 +24,16 @@ function showUpdate(update) {
   preparing = state === 'preparing' || state === 'installing';
   if (!visible) return;
   $('updateActions').hidden = preparing;
-  $('installUpdate').textContent=version==='2.3.1'?'Retry rollback':'Update';
-  $('updateTitle').textContent = version==='2.3.1' && !preparing ? 'Recovery failed · retry 2.3.1V' : preparing ? 'Preparing Message Saver ' + version + 'V' : 'Message Saver ' + version + 'V is available';
+  $('installUpdate').textContent=version==='2.3.2'?'Retry rollback':'Update';
+  $('updateTitle').textContent = version==='2.3.2' && !preparing ? 'Recovery failed · retry 2.3.2V' : preparing ? 'Preparing Message Saver ' + version + 'V' : 'Message Saver ' + version + 'V is available';
+  if(rtl){
+    $('installUpdate').textContent=version==='2.3.2'?'إعادة محاولة الرجوع':'تحديث';
+    $('updateTitle').textContent=preparing?'جارٍ تجهيز الإصدار '+version:version==='2.3.2'?'تعذر الرجوع إلى الإصدار السابق':'يتوفر الإصدار '+version;
+    $('updateDetail').textContent=preparing?(automatic&&version!=='2.3.2'?'سيعود البوت إلى الوضع نفسه. اترك اللوحة مفتوحة لاستعادة الاتصال.':'سيغلق البوت بعد الحفظ. أعد تشغيله بعد التثبيت.') : state==='failed'?'فشل التحديث. تحقق من الشبكة والمساحة وأدوات البناء ثم أعد المحاولة.':'ستُحفظ الإعدادات والسجلات. يخفي التجاهل الإصدار حتى إعادة التشغيل.';
+    return;
+  }
   $('updateDetail').textContent = preparing
-    ? automatic && version!=='2.3.1'
+    ? automatic && version!=='2.3.2'
       ? 'The bot will restart in the same mode. Keep this tab open to reconnect automatically.'
       : 'The bot will finish saving and close when the update is ready. Start Message Saver again after installation.'
     : state === 'failed'
@@ -51,7 +57,7 @@ function clearTicket(){
   try{sessionStorage.removeItem(reloadKey);}catch{}
 }
 function lock() {
-  clearTicket(); refreshing=false;automatic=false;disconnected=0;
+  resetTools();clearTicket(); refreshing=false;automatic=false;disconnected=0;
   paused=false; revision=null; original=null; reportData=null; previousBots.clear(); seenVersion='';
   $('filters').reset(); $('config').value=''; $('saveConfig').disabled=true;
   ['notes','chart','storage','configNote','controlNote','versions','checkNote','backupState','feedStatus','reportNote'].forEach(k=>$(k).replaceChildren());
@@ -78,14 +84,14 @@ function label(text, cls) {
 }
 function identityCell(username, id) {
   const fragment = document.createDocumentFragment();
-  fragment.append(label(username || 'Username unavailable', 'username'));
+  fragment.append(label(username || tr('Username unavailable'), 'username'));
   if (id) fragment.append(label('ID: ' + id, 'identityId'));
   return fragment;
 }
 function locationCell(m) {
   const fragment = document.createDocumentFragment();
   const direct = m.guild === 'DM';
-  fragment.append(label(direct ? 'Direct messages' : m.guild_name || 'Unknown server','place'));
+  fragment.append(label(direct ? tr('Direct messages') : m.guild_name || 'Unknown server','place'));
   if (!direct) fragment.append(document.createTextNode('ID: '+m.guild));
   fragment.append(label((direct ? '' : '#')+(m.channel_name || 'Unknown channel'),'place channel'));
   fragment.append(document.createTextNode('ID: '+m.channel));
@@ -100,12 +106,14 @@ async function stats() {
     return;
   }
   if(disconnected){disconnected=0;notify('');$('workspace').hidden=false;}
+  $('diskWarning').hidden=!data.low_disk;
   automatic=!!data.release?.automatic;
   showUpdate(data.update);
   displayVersions(data.release);
   desktopAlerts(data);
   const b=data.backup;
   if(b)$('backupState').textContent=b.state+(b.interval?' · Every '+b.interval+' h · Keep '+b.keep+' · Last backup '+when(b.last):'');
+  if(rtl&&b)$('backupState').textContent=tr(b.state)+(b.interval?' · كل '+b.interval+' ساعة · عدد النسخ '+b.keep+' · آخر نسخة '+when(b.last):'');
   const ready = data.bots.filter(b => b.id && b.state === 'Connected').map(b => b.id).join(',');
   if(!paused && !offset && ((revision!==null && revision!==data.revision) || (ready && ready!==connectedBots && missingNames))){
     messages(true).catch(e=>{revision=-1;report(e);});
@@ -113,7 +121,7 @@ async function stats() {
   revision=data.revision;
   connectedBots = ready;
   $('count').textContent=data.count; $('botCount').textContent=data.bots.length;
-  $('retention').textContent=data.retention_days; $('channels').textContent=data.archive_all_servers ? 'All servers' : `${data.channels} opt-in channel${data.channels===1?'':'s'}`;
+  $('retention').textContent=data.retention_days; $('channels').textContent=data.archive_all_servers ? tr('All servers') : rtl?data.channels+' قناة باشتراك':`${data.channels} opt-in channel${data.channels===1?'':'s'}`;
   $('bots').replaceChildren();
   data.bots.forEach(bot=>botRow(bot,data.time));
 }
@@ -130,14 +138,15 @@ async function messages(live=false) {
     const date=new Date(m.created*1000).toISOString().slice(0,19).replace('T',' ');
     const time=label(date,'stamp');
     time.append(label('ID: '+(m.id||'—'),'identityId'));
-    row($('messages'),[time,locationCell(m),identityCell(m.author_name,m.author),highlight(m.content,filters.q),identityCell(m.bot_name,m.bot)],3);
+    row($('messages'),[time,locationCell(m),identityCell(m.author_name,m.author),highlight(m.content,filters.exact||filters.q),identityCell(m.bot_name,m.bot)],3);
+    if(m.attachments)$('messages').lastElementChild.cells[3].append(label(tr('Attachments')+' · '+m.attachments,'sub'));
     $('messages').lastElementChild.dataset.id=m.id;
   });
   const old=anchor&&Array.from($('messages').children).find(r=>r.dataset.id===anchor);
   $('stream').scrollTop=live&&!$('follow').checked ? top+(old?old.offsetTop-$('messages').firstElementChild.offsetTop:0) : 0;
   feedLabel();
-  if(!data.rows.length)row($('messages'),['No matching records','','','','']);
-  $('page').textContent=`Page ${Math.floor(offset/50)+1}`;
+  if(!data.rows.length)row($('messages'),[tr('No matching records'),'','','','']);
+  $('page').textContent=`${tr('Page')} ${Math.floor(offset/50)+1}`;
   $('prev').disabled=offset===0; $('next').disabled=!data.more||offset>=100000;
 }
 // A refreshed page consumes a single-use 45-second code. Neither the
@@ -174,6 +183,7 @@ async function signIn(value){
     if(g!==generation||refreshing)return;
     $('login').hidden=true;$('workspace').hidden=false;$('logout').hidden=false;notify('');
     clearInterval(timer);timer=setInterval(()=>stats().catch(report),5000);
+    subscribe(g);
     await messages();
   }catch(e){
     if(g===generation && $('logout').hidden)token='';
@@ -198,7 +208,8 @@ $('logout').addEventListener('click',lock);
 $('filters').addEventListener('submit',e=>{
   e.preventDefault();
   const f=Object.fromEntries(['q','guild','channel','bot','message','username'].map(k=>[k,$(k).value.trim()]));
-  f.author=$('authorId').value.trim();
+  f.author=$('authorId').value.split(',').map(v=>v.trim()).filter(Boolean).join(',');
+  for(const id of ['min','max','files','exact'])if($(id).value!=='')f[id]=$(id).value;
   if($('start').value) f.start=$('start').valueAsNumber/1000;
   if($('end').value) f.end=$('end').valueAsNumber/1000+86400;
   if(f.end && f.start>=f.end){notify('Choose an end date on or after the start date.');return;}
@@ -213,16 +224,16 @@ async function download(format) {
 }
 ['json','csv'].forEach(format=>$(format).addEventListener('click',()=>download(format).catch(report)));
 $('purgeForm').addEventListener('submit',async e=>{
-  e.preventDefault(); const author=$('author').value.trim(); if(!confirm('Delete this author’s messages and stop saving their posts across all servers?'))return;
+  e.preventDefault(); const author=$('author').value.trim(); if(!confirm(tr('Delete this author’s messages and stop saving their posts across all servers?')))return;
   try {const g=generation;const result=await (await api('/api/purge',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({author})})).json();if(g!==generation)return; $('author').value=''; offset=0; notify(`Removed ${result.removed} records.`); await Promise.all([messages(),stats()]);}catch(e){report(e);}
 });
 
 const postJSON=(path,data)=>api(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
 const when=t=>t?new Date(t*1000).toLocaleString():'—';
 function feedLabel(){
-  $('pause').textContent=paused?'Resume live':'Pause live';
+  $('pause').textContent=tr(paused?'Resume live':'Pause live');
   $('pause').setAttribute('aria-pressed',String(paused));
-  $('feedStatus').textContent=paused?'Live view paused · Recording continues':offset?'Older messages · Return to page 1 for live updates':'Live · Newest first · Updates every 5 seconds';
+  $('feedStatus').textContent=tr(paused?'Live view paused · Recording continues':offset?'Older messages · Return to page 1 for live updates':liveStream?'Live · Newest first':'Newest first · Checking every five seconds');
 }
 $('pause').onclick=()=>{
   paused=!paused;feedLabel();
@@ -243,6 +254,8 @@ function highlight(content,query){
 function switchView(view){
   document.querySelectorAll('[data-view]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.view===view)));
   document.querySelectorAll('.view').forEach(el=>el.hidden=el.id!==view);
+  if(view==='explorer')loadTree().catch(report);
+  if(view==='center')loadEvents().catch(report);
   if(view==='activity')loadReport().catch(report);
   if(view==='settings'&&original===null)loadConfig().catch(report);
 }
@@ -252,7 +265,7 @@ function uptime(seconds){
   return Math.floor(n/3600)+'h '+Math.floor(n%3600/60)+'m '+n%60+'s';
 }
 function botRow(b,time){
-  const state=label(b.state,'status'+(b.state==='Connected'?' online':''));
+  const state=label(tr(b.state),'status'+(b.state==='Connected'?' online':''));
   const status=document.createDocumentFragment();status.append(state);
   if(b.since)status.append(label(uptime(time-b.since),'sub'));
   const notes=label(b.errors,'issues');
@@ -262,16 +275,16 @@ function botRow(b,time){
   const stopped=b.state==='Stopped';
   for(const action of stopped?['start']:['restart','stop']){
     const btn=document.createElement('button');
-    btn.textContent=action[0].toUpperCase()+action.slice(1);
+    btn.textContent=tr(action[0].toUpperCase()+action.slice(1));
     btn.disabled=b.state==='Stopping';
     btn.onclick=async()=>{
-      if(action!=='start'&&!confirm(btn.textContent+' bot #'+b.slot+'? Messages sent while disconnected may be missed.'))return;
+      if(action!=='start'&&!confirm(rtl?btn.textContent+' البوت رقم '+b.slot+'؟ قد تفوتك رسائل أثناء انقطاع الاتصال.':btn.textContent+' bot #'+b.slot+'? Messages sent while disconnected may be missed.'))return;
       btn.disabled=true;
       const g=generation;
       try{
         await postJSON('/api/bot',{slot:b.slot,action});
         if(g!==generation)return;
-        $('controlNote').textContent='Bot #'+b.slot+' · '+action+' requested';
+        $('controlNote').textContent=rtl?'تم طلب '+btn.textContent+' البوت رقم '+b.slot:'Bot #'+b.slot+' · '+action+' requested';
         await stats();
       }catch(e){btn.disabled=false;report(e);}
     };
@@ -282,38 +295,43 @@ function botRow(b,time){
 function displayVersions(r){
   if(!r)return;
   const d=r.details;
-  $('versions').textContent='Installed '+r.current+' · Latest '+(d.latest||'—')+' · Auto-update '+(r.automatic?'On':'Off');
-  $('notes').textContent=d.notes||'No changelog available.';
+  $('versions').textContent=tr('Installed')+' '+r.current+' · '+tr('Latest')+' '+(d.latest||'—')+' · '+tr('Auto-update')+' '+tr(r.automatic?'On':'Off');
+  $('notes').textContent=d.notes||tr('No changelog available.');
   $('checkNote').textContent=!r.installed?'Run the installed app to update.':d.checking?'Checking GitHub…':d.failed?'Check failed. Automatic checks will retry.':'Last checked '+when(d.checked);
+  if(rtl)$('checkNote').textContent=!r.installed?'شغّل النسخة المثبّتة للتحديث.':d.checking?'جارٍ فحص GitHub…':d.failed?'تعذر الفحص. ستتم إعادة المحاولة تلقائياً.':'آخر فحص '+when(d.checked);
   $('check').disabled=!r.installed||d.checking||preparing;
   $('rollback').disabled=!r.installed||preparing;
 }
 $('check').onclick=async()=>{
+  if(rtl)$('checkNote').textContent=!r.installed?'شغّل النسخة المثبّتة للتحديث.':d.checking?'جارٍ فحص GitHub…':d.failed?'تعذر الفحص. ستتم إعادة المحاولة تلقائياً.':'آخر فحص '+when(d.checked);
   $('check').disabled=true;
   try{const g=generation;const result=await (await postJSON('/api/check',{})).json();if(g===generation)displayVersions(result);}
   catch(e){$('check').disabled=false;report(e);}
 };
 $('rollback').onclick=async()=>{
-  if(!confirm('Reinstall 2.3.1V and close all bots? Keep a private backup first. Your current settings, archive and logs will stay in place. Automatic installation will be turned off.'))return;
-  try{const g=generation;const result=await (await postJSON('/api/update',{action:'rollback',version:'2.3.1'})).json();if(g===generation)showUpdate(result);}
+  if(!confirm(rtl?'هل تريد الرجوع إلى 2.3.2V وإيقاف البوتات؟ احتفظ بنسخة احتياطية. سيُعطّل التحديث التلقائي.':'Reinstall 2.3.2V and close all bots? Keep a private backup first. Your current settings, archive and logs will stay in place. Automatic installation will be turned off.'))return;
+  try{const g=generation;const result=await (await postJSON('/api/update',{action:'rollback',version:'2.3.2'})).json();if(g===generation)showUpdate(result);}
   catch(e){report(e);}
 };
 async function loadConfig(){
   const g=generation;
   const result=await (await api('/api/settings')).json();
   if(g!==generation)return;
-  original=result.text;$('config').value=original;$('saveConfig').disabled=false;
-  $('configNote').textContent='Editing config.toml · Restart required after saving';
+  showSettings(result.settings);original=result.text;$('config').value=original;$('saveConfig').disabled=false;
+  $('configNote').textContent=tr('Editing config.toml · Restart required after saving');
 }
-$('reloadConfig').onclick=()=>{if(confirm('Discard unsaved changes and reload config.toml?'))loadConfig().catch(report);};
+$('reloadConfig').onclick=()=>{if(confirm(tr('Discard unsaved changes and reload config.toml?')))loadConfig().catch(report);};
 $('saveConfig').onclick=async()=>{
-  if(original===null||!confirm('Save config.toml? After restart, retention and channel changes can delete archived messages or expand recording. Confirm that recording is authorized.'))return;
-  const g=generation,text=$('config').value;
+  if(original===null||!confirm(tr('Save config.toml? After restart, retention and channel changes can delete archived messages or expand recording. Confirm that recording is authorized.')))return;
+  const g=generation;
   $('saveConfig').disabled=true;
   try{
+    const text=editorDirty?await preview():$('config').value;
+    if(g!==generation)return;
+
     await postJSON('/api/settings',{original,text,confirmed:true});
-    if(g===generation){original=text;$('configNote').textContent='Saved. Restart Message Saver to apply changes.';}
-  }catch(e){if(g===generation)$('configNote').textContent=e.message;}
+    if(g===generation){await loadConfig();if(g!==generation)return;$('configNote').textContent=tr('Saved. Restart Message Saver to apply changes.');}
+  }catch(e){if(g===generation)$('configNote').textContent=tr(e.message);}
   finally{if(g===generation)$('saveConfig').disabled=false;}
 };
 const formatBytes=n=>{
@@ -327,11 +345,11 @@ async function loadReport(){
   $('reportNote').textContent='Loading…';
   const r=await (await api('/api/insights')).json();
   if(g!==generation)return;
-  reportData=r;drawChart();
+  reportData=r;drawChart();loadSizes(r.log_sizes).catch(report);
   $('storage').replaceChildren();
   for(const [key,title] of Object.entries({database:'Database',logs:'Protected logs',backups:'Backups',available:'Disk free',estimate:'More messages · est.'})){
     const item=document.createElement('div');
-    item.append(label(title,'sub'),label(key==='estimate'?(r.estimate?.toLocaleString()||'—'):formatBytes(r[key]),'value'));
+    item.append(label(tr(title),'sub'),label(key==='estimate'?(r.estimate?.toLocaleString()||'—'):formatBytes(r[key]),'value'));
     $('storage').append(item);
   }
 }
@@ -340,6 +358,7 @@ function drawChart(){
   const group=$('group').value,entries=reportData[group];
   $('chart').replaceChildren();
   $('reportNote').textContent=entries.length?entries.reduce((n,e)=>n+e[1],0).toLocaleString()+' messages · Active groups only':'No messages for this period.';
+  if(rtl)$('reportNote').textContent=entries.length?entries.reduce((n,e)=>n+e[1],0).toLocaleString()+' رسالة · المجموعات النشطة فقط':'لا توجد رسائل خلال هذه الفترة.';
   const peak=entries.reduce((n,e)=>Math.max(n,e[1]),1);
   for(const [title,count] of entries){
     const bar=document.createElement('button');bar.className='chartbar';
@@ -381,7 +400,7 @@ $('theme').onchange=$('accent').oninput=paint;
 $('resetAccent').onclick=()=>{$('accent').value='#c6afff';paint();};
 paint();
 function alertsEnabled(){return preference('alerts')==='on'&&'Notification' in window&&Notification.permission==='granted';}
-function alertButton(){$('alerts').textContent=alertsEnabled()?'Disable browser alerts':'Enable browser alerts';}
+function alertButton(){$('alerts').textContent=tr(alertsEnabled()?'Disable browser alerts':'Enable browser alerts');}
 $('alerts').onclick=async()=>{
   try{
     const enable=!alertsEnabled();
@@ -405,6 +424,14 @@ function desktopAlerts(data){
   }
 }
 
+$('language').onclick=()=>{
+  if(editorDirty || (original!==null&&$('config').value!==original)){
+    if(!confirm(tr('Discard unsaved changes and reload config.toml?')))return;
+  }
+  preference('language',rtl?'en':'ar');
+  if(token)reloadDashboard(generation).catch(report);else location.reload();
+};
+setupTools();
 let handoff;
 try{handoff=sessionStorage.getItem(reloadKey);}catch{}
 clearTicket();

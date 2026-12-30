@@ -18,7 +18,7 @@ pub enum Mode {
 impl Mode {
     pub fn choose() -> Result<Self> {
         loop {
-            println!("\nMessage Saver 2.3.2V\n  1  Terminal + Logs folder\n  2  Website only\n  3  Both\n  4  Open protected logs");
+            println!("\nMessage Saver 2.4.0V\n  1  Terminal + Logs folder\n  2  Website only\n  3  Both\n  4  Open protected logs");
             print!("Choose 1, 2, 3 or 4: ");
             io::stdout().flush()?;
             let mut choice = String::new();
@@ -47,6 +47,7 @@ const HOUR: Duration = Duration::from_secs(3600);
 #[derive(Clone)]
 pub struct Access {
     pub mode: Mode,
+    pub window: Duration,
     pub key: Option<vault::Key>,
     until: Arc<Mutex<Option<Instant>>>,
 }
@@ -54,6 +55,7 @@ impl Access {
     pub fn new(mode: Mode) -> Self {
         Self {
             mode,
+            window: HOUR,
             key: None,
             until: Arc::new(Mutex::new(None)),
         }
@@ -63,7 +65,7 @@ impl Access {
             self.until
                 .lock()
                 .unwrap()
-                .get_or_insert_with(|| Instant::now() + HOUR);
+                .get_or_insert_with(|| Instant::now() + self.window);
         }
     }
     // An automatic restart must not buy another hour or unlock a locked terminal.
@@ -77,7 +79,7 @@ impl Access {
         if self.mode.files() && deadline != 0 {
             let seconds = deadline
                 .saturating_sub(crate::database::now() as u64)
-                .min(HOUR.as_secs());
+                .min(self.window.as_secs());
             *self.until.lock().unwrap() = Some(Instant::now() + Duration::from_secs(seconds));
         }
     }
@@ -171,7 +173,7 @@ impl Access {
                 inherited_lock = false;
             }
             execute!(io::stdout(), LeaveAlternateScreen)?;
-            *self.until.lock().unwrap() = Some(Instant::now() + HOUR);
+            *self.until.lock().unwrap() = Some(Instant::now() + self.window);
             println!("Terminal unlocked.");
         }
     }
@@ -218,6 +220,9 @@ mod tests {
         let db = Db::configured(":memory:", access.clone(), tmp.path().into()).unwrap();
         let ts = now();
         let msg = MessageRow {
+            slot: 1,
+            days: 7,
+            attachments: Some(0),
             id: "31".into(),
             guild: "1".into(),
             channel: "2".into(),

@@ -15,3 +15,6 @@
 .message-saver.lock
 .message-saver-update-*/
 *.msbackup
+
+.message-saver.worker.lock
+.message-saver-session-*/

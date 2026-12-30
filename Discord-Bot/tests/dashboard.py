@@ -13,9 +13,9 @@ def respond(route):
     if path == '/version':
         return route.fulfill(body=release['current'])
     if path == '/':
-        html=Path('web/index.html').read_text().replace('2.3.2V',release['current']+'V')
+        html=Path('web/index.html').read_text().replace('2.4.0V',release['current']+'V')
         return route.fulfill(body=html, content_type='text/html', headers={'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"})
-    if path in ['/style.css', '/app.js']:
+    if path in ['/style.css', '/app.js','/language.js','/tools.js']:
         return route.fulfill(path=Path('web') / (path.lstrip('/') or 'index.html'), headers={'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"})
     auth=req.headers.get('authorization')
     if path=='/api/stats' and auth=='Bearer reload.test' and issued:
@@ -25,6 +25,14 @@ def respond(route):
     if path == '/api/reload' and req.method == 'POST':
         issued=True
         return route.fulfill(json='reload.test')
+    if path=='/api/explorer':
+        return route.fulfill(json=[dict(guild='100',channel='200',server='Sample',name='general',count=25,bytes=2048)])
+    if path=='/api/events':
+        return route.fulfill(json=[dict(kind='Installed',version='2.4.0',time=1777777888,detail='<b>release notes</b>')])
+    if path=='/api/diagnostics':
+        return route.fulfill(json=dict(database=True,config=True,available=1073741824,threshold=512,backup='Scheduled',slots=[]))
+    if path=='/api/stream':
+        return route.fulfill(status=503)
     if path == '/api/settings':
         if req.method == 'POST':
             assert req.post_data_json['confirmed'] and req.post_data_json['original']==saved
@@ -68,7 +76,7 @@ with sync_playwright() as pw:
         page.set_default_timeout(10000)
         errors = []
         state='Connected'
-        release=dict(current='2.3.2',automatic=(w==390),installed=True,details=dict(latest='2.4V',notes='<b>sample changelog</b>'))
+        release=dict(current='2.4.0',automatic=(w==390),installed=True,details=dict(latest='2.4V',notes='<b>sample changelog</b>'))
         saved='retention_days=7\nport=8787'
         checked=issued=False
         rev=0
@@ -126,6 +134,21 @@ with sync_playwright() as pw:
         rev=2
         page.evaluate('stats()')
         expect(L('#messages')).to_contain_text('Live entry 2')
+        L('[data-view=explorer]').click()
+        L('#tree summary').click()
+        L('#tree button').click()
+        expect(L('#channel')).to_have_value('200')
+        L('#clearFilters').click()
+        L('#advanced summary').click()
+        L('#exact').fill('Hello')
+        L('#max').fill('120')
+        L('#files').select_option('yes')
+        L('#authorId').fill('300, 301')
+        with page.expect_request('**/api/messages?*') as advanced:
+            L('#exact').press('Enter')
+        query=url.parse_qs(url.urlparse(advanced.value.url).query)
+        assert query['author']==['300,301'] and query['exact']==['Hello'] and query['files']==['yes'] and query['max']==['120']
+        L('#clearFilters').click()
         L('#q').fill('<b>')
         L('#username').fill('delta')
         L('#message').fill('999')
@@ -139,6 +162,8 @@ with sync_playwright() as pw:
         assert int(args['end'][0])-int(args['start'][0])==7*86400
         expect(L('#messages mark')).to_have_text('<b>')
         L('[data-view=connections]').click()
+        L('#diagnose').click()
+        expect(L('#checks')).to_contain_text('Passed')
         expect(L('#bots')).to_contain_text('43 ms')
         expect(L('#bots')).to_contain_text('Check channel permissions')
         for action in ['Stop','Start','Restart']:
@@ -152,6 +177,10 @@ with sync_playwright() as pw:
             expect(L('#chart progress')).to_have_count(1)
         L('#chart button').click()
         expect(L('#channel')).to_have_value('200')
+        L('[data-view=center]').click()
+        L('#eventType').select_option('updates')
+        expect(L('#events')).to_contain_text('Installed 2.4.0V')
+        expect(L('#events b')).to_have_count(0)
         L('[data-view=settings]').click()
         expect(L('#config')).to_have_value(saved)
         L('#config').fill('retention_days=4\nport=8787')
@@ -200,6 +229,10 @@ with sync_playwright() as pw:
             expect(L('#workspace')).to_be_visible()
             assert not issued
             assert page.evaluate('sessionStorage.length===0 && !JSON.stringify(localStorage).includes("test")')
+            L('#language').click()
+            expect(L('html')).to_have_attribute('dir','rtl')
+            expect(L('#workspace')).to_be_visible()
+            expect(L('[data-view=settings]')).to_have_text('الإعدادات')
             page.reload()
             expect(L('#workspace')).to_be_hidden()
         assert not errors, errors

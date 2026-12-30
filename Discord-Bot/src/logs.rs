@@ -161,8 +161,8 @@ pub fn write(db: &Connection, root: &Path, m: &MessageRow, key: &crate::vault::K
     fs::create_dir_all(parent)?;
     let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
     let plain = format!(
-        "Message ID: {}\nAuthor ID: {}\nBot ID: {}\nSent (Unix): {}\nEdited (Unix): {}\n\n{}",
-        m.id, m.author, m.bot, m.created, m.edited, m.content
+        "Message ID: {}\nAuthor ID: {}\nBot ID: {}\nSent (Unix): {}\nEdited (Unix): {}\nAttachments: {}\n\n{}",
+        m.id, m.author, m.bot, m.created, m.edited, m.attachments.map(|n|n.to_string()).unwrap_or_else(||"unknown".into()),m.content
     );
     tmp.write_all(&crate::vault::seal(key, &m.id, plain.as_bytes())?)?;
     tmp.flush()?;

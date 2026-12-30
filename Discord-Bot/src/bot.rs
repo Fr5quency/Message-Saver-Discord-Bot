@@ -150,6 +150,9 @@ impl EventHandler for Handler {
         let created = msg.timestamp.unix_timestamp();
         let c = msg.channel_id.to_string();
         let direct = msg.guild_id.is_none();
+        if !self.cfg.permits_recording(&c, direct) && content != "!archive-optout" {
+            return;
+        }
         let (g, sender, guild_name, channel_name) = if direct {
             if !self.cfg.save_dms || automated {
                 return;
@@ -164,7 +167,7 @@ impl EventHandler for Handler {
             if pref.is_none() && content != "!archive-optout" {
                 let first = self.notices.lock().await.insert(msg.channel_id);
                 if first {
-                    let notice=format!("This bot can save future DM text and your ID for {} days. The operator may view, save and export it. Nothing has been saved yet. Send !archive-optin to agree or !archive-optout to decline and remove stored messages.",self.cfg.retention_days);
+                    let notice=format!("This bot can save future DM text, attachment counts and your ID for {} days. The operator may view, save and export it. Nothing has been saved yet. Send !archive-optin to agree or !archive-optout to decline and remove stored messages.",self.cfg.retention_days);
                     if msg.channel_id.say(&ctx.http, notice).await.is_err() {
                         self.notices.lock().await.remove(&msg.channel_id);
                         self.failed().await;
@@ -234,7 +237,7 @@ impl EventHandler for Handler {
                 } else {
                     "This channel archives text only after you use !archive-optin."
                 };
-                let notice = format!("{scope} The operator can search and export text and user IDs. Local retention is {} days. File attachments are excluded. !archive-optout clears your saved messages here and stops saving new ones in this channel. !archive-optin resumes. Ask the operator about exports.", self.cfg.retention_days);
+                let notice = format!("{scope} The operator can search and export text and user IDs. Local retention is {} days. Only attachment counts are saved, never files or links. !archive-optout clears your saved messages here and stops saving new ones in this channel. !archive-optin resumes. Ask the operator about exports.", self.cfg.retention_days);
                 if msg.channel_id.say(&ctx.http, notice).await.is_err() {
                     self.failed().await;
                 }
@@ -284,7 +287,7 @@ impl EventHandler for Handler {
             }
             _ => {}
         }
-        if content.is_empty() || content.starts_with("!archive-") {
+        if (content.is_empty() && msg.attachments.is_empty()) || content.starts_with("!archive-") {
             return;
         }
         let (bot, bot_name) = {
@@ -296,6 +299,9 @@ impl EventHandler for Handler {
             return;
         }
         let m = MessageRow {
+            slot: self.slot + 1,
+            days: self.cfg.retention_days,
+            attachments: Some(msg.attachments.len() as u32),
             id,
             guild: g,
             channel: c,
@@ -344,15 +350,26 @@ impl EventHandler for Handler {
         if !self.cfg.allowed(&g, &c) {
             return;
         }
-        let (Some(text), Some(ts)) = (event.content, event.edited_timestamp) else {
+        let count = event.attachments.as_ref().map(|a| a.len() as u32);
+        let (Some(text), Some(ts)) = (
+            event
+                .content
+                .or_else(|| new.as_ref().map(|m| m.content.clone())),
+            event.edited_timestamp,
+        ) else {
             return;
         };
         // Only previously archived rows can be changed. Never preserve the old text.
-        if text.trim().is_empty() || text.trim().starts_with("!archive-") {
+        if !self.cfg.permits_recording(&c, g == "DM") {
+            return;
+        }
+        if (text.trim().is_empty() && count.unwrap_or(0) == 0)
+            || text.trim().starts_with("!archive-")
+        {
             self.remove(guild, event.channel_id, vec![event.id]).await;
         } else if self
             .db
-            .edit(g, c, event.id.to_string(), text, ts.unix_timestamp())
+            .edit_message(g, c, event.id.to_string(), text, ts.unix_timestamp(), count)
             .await
             .is_err()
         {

@@ -3,7 +3,7 @@
 mod install;
 use crate::access::Access;
 use anyhow::{ensure, Result};
-pub use install::Prepared;
+pub use install::{undo, Prepared};
 use reqwest::Client;
 use ring::digest::{digest, SHA256};
 use semver::Version;
@@ -117,22 +117,22 @@ async fn prepare(client: &Client, offer: &Offer) -> Result<Prepared> {
     tokio::task::spawn_blocking(move || Prepared::stage(&version, &bytes)).await?
 }
 
-// Recovery target for 2.3.2. Only these two already published, verified
+// Recovery target for 2.4.0. Only these two already published, verified
 // installers are accepted. No URLs, hashes or paths are supplied by the UI.
-const PREVIOUS: &str = "2.3.1";
+const PREVIOUS: &str = "2.3.2";
 fn previous() -> Offer {
     #[cfg(windows)]
     let (size, hash) = (
-        6599319,
-        "3e2ee1ec5d51c6e3ad19975dff806b2c81a9fb9155a7200e9379520ef7be71f1",
+        6608398,
+        "36d033dabe0961151453cdda6d71d3e109541021f727bd5a69664bed8234b693",
     );
     #[cfg(not(windows))]
     let (size, hash) = (
         3256,
-        "15648c02a8a2def11d94e7c3ea9fa7d7885f125f555a7db39b4b53b45808ffcc",
+        "598567a8091670314a54d37f8e476397c3b17ee9014e7dd0dd4a57c13aea5dd7",
     );
     Offer {
-        tag: "MessageSaver2.3.1V".into(),
+        tag: "MessageSaver2.3.2V".into(),
         version: PREVIOUS.into(),
         size,
         hash: hash.into(),
@@ -140,12 +140,13 @@ fn previous() -> Offer {
 }
 pub async fn rollback() -> Result<()> {
     ensure!(Prepared::installed(), "Run from the installation folder");
-    println!("Reinstalling 2.3.1V with automatic installation turned off.");
+    println!("Reinstalling 2.3.2V with automatic installation turned off.");
     let client = Client::builder()
         .https_only(true)
         .user_agent(concat!("MessageSaver/", env!("CARGO_PKG_VERSION")))
         .build()?;
     prepare(&client, &previous()).await?.apply()?;
+    crate::history::event("Manual rollback", PREVIOUS, "");
     println!("Reopen Message Saver to resume.");
     Ok(())
 }
@@ -211,9 +212,17 @@ impl Updates {
                     .chars()
                     .take(24000)
                     .collect();
+                if info.latest.trim_end_matches('V') == CURRENT
+                    || format!("{}.0", info.latest.trim_end_matches('V')) == CURRENT
+                {
+                    crate::history::attach_notes(CURRENT, &info.notes);
+                }
                 info.failed = false;
             }
         }
+    }
+    pub fn notes(&self) -> String {
+        self.info.lock().unwrap().notes.clone()
     }
     pub fn status(&self) -> Notice {
         self.notice.lock().unwrap().clone()
@@ -296,9 +305,11 @@ impl Updates {
                     if status.state=="preparing" || status.version==next.version {continue}
                     // Never expose an actionable prompt before automatic staging.
                     // A failed download stays available for manual retry, once per version.
-                    let state=if self.automatic {"preparing"}else{"available"};
+                    let auto=self.automatic && !crate::history::blocked(&next.version);
+                    crate::history::event("Update available",&next.version,&self.notes());
+                    let state=if auto {"preparing"}else{"available"};
                     *status=Notice {version:next.version.clone(),state};
-                    if self.automatic {
+                    if auto {
                         self.changed.notify_one();
                     } else if access.mode.files() && !access.unlocked() {
                         println!("Message Saver {}V available. Unlock the terminal for update options.",next.version);
@@ -318,6 +329,7 @@ impl Updates {
                             return staged
                         }
                         Err(_)=>{
+                            crate::history::event("Update failed", &next.version, &self.notes());
                             self.set(&next.version,"failed");
                             if access.mode.files() { eprintln!("Update failed. Check the network, free space and installer requirements. Your current installation is still running."); }
                         }

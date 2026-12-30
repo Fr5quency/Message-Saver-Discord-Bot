@@ -6,11 +6,13 @@ mod dashboard;
 mod database;
 mod desktop;
 mod fleet;
+mod history;
 mod insights;
 mod logs;
 mod names;
 mod restart;
 mod session;
+mod supervisor;
 mod update;
 mod vault;
 mod viewer;
@@ -35,11 +37,12 @@ async fn main() -> Result<()> {
         _ => {}
     }
     let action = std::env::args().nth(1);
-    let resume = action.as_deref() == Some("--resume-update");
+    let worker = action.as_deref() == Some("--worker");
+    let resume = worker || action.as_deref() == Some("--resume-update");
     let choice = match action.as_deref() {
         Some("--rollback") => Some(access::Mode::Website),
         Some("--logs") => Some(access::Mode::Viewer),
-        Some("--resume-update") => None,
+        Some("--resume-update" | "--worker") => None,
         _ => Some(access::Mode::choose()?),
     };
     let imported = config::load_env()?;
@@ -52,7 +55,11 @@ async fn main() -> Result<()> {
         .write(true)
         .create(true)
         .truncate(false)
-        .open(".message-saver.lock")?;
+        .open(if worker {
+            ".message-saver.worker.lock"
+        } else {
+            ".message-saver.lock"
+        })?;
     // On Windows a newly spawned process can begin before its parent exits.
     // The handoff pipe is consumed before any bot starts or dashboard binds.
     let resumed = if resume {
@@ -92,10 +99,17 @@ async fn main() -> Result<()> {
         }
         restart::Session::initial(access)
     };
+    if !worker {
+        return supervisor::run(session, imported).await;
+    }
+    let dir = supervisor::worker_dir()?;
+    let deadline = session.access.lock_at();
+    session.access.window = Duration::from_secs(cfg.terminal_lock_minutes * 60);
+    session.access.resume_lock(deadline);
     let access = session.access.clone();
     let automatic = cfg.auto_update;
     let updates = update::Updates::new(automatic);
-    if resume && access.unlocked() {
+    if dir.join("resumed").exists() && access.unlocked() {
         println!(
             "Message Saver {}V resumed · {mode:?}",
             env!("CARGO_PKG_VERSION")
@@ -104,23 +118,46 @@ async fn main() -> Result<()> {
     let cfg = Arc::new(cfg);
     std::fs::create_dir_all("data").context("Create private data directory")?;
     let db = database::Db::configured("data/archive.sqlite", access.clone(), "Logs".into())?;
+    let listener = if mode.web() {
+        Some(tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, cfg.port)).await?)
+    } else {
+        None
+    };
+    if dir.join("trial").exists() {
+        db.run(|c| {
+            let ok = c.query_row("PRAGMA quick_check(1)", [], |r| r.get::<_, String>(0))?;
+            anyhow::ensure!(ok == "ok", "Database check failed");
+            Ok(())
+        })
+        .await?;
+    }
+    if dir.join("probe").exists() {
+        std::fs::write(dir.join("ready"), b"")?;
+        return Ok(());
+    }
     db.cleanup((*cfg).clone()).await?;
+    history::started();
     if cfg.archive_all_servers {
         println!("Automatic archiving is ON for all visible server channels. Announce it in each server. Members can use !archive-optout.");
     } else if cfg.channels.is_empty() {
         println!("No server channels enabled.");
     }
     let statuses: bot::Statuses = Arc::new(RwLock::new(session.bots(secrets.tokens.len())));
-    if std::env::var("DESKTOP_NOTIFICATIONS").as_deref() == Ok("1") {
+    if cfg
+        .desktop_notifications
+        .unwrap_or_else(|| std::env::var("DESKTOP_NOTIFICATIONS").as_deref() == Ok("1"))
+    {
         tokio::spawn(desktop::monitor(statuses.clone(), updates.clone()));
     }
-    let backups = backup::schedule(db.clone(), &secrets);
+    let backups = backup::schedule(db.clone(), &secrets, cfg.backups);
+    tokio::spawn(history::monitor(statuses.clone(), cfg.low_disk_mb));
     let mut tasks = JoinSet::new();
     if mode.files() {
         tasks.spawn(access.clone().monitor(secrets.terminal, updates.clone()));
     }
-    if mode.web() {
+    if let Some(listener) = listener {
         tasks.spawn(dashboard::serve(
+            listener,
             db.clone(),
             cfg.clone(),
             statuses.clone(),
@@ -131,7 +168,11 @@ async fn main() -> Result<()> {
         ));
     }
     for (slot, token) in secrets.tokens.into_iter().enumerate() {
-        let (db, cfg, statuses) = (db.clone(), cfg.clone(), statuses.clone());
+        let (db, cfg, statuses) = (
+            db.clone(),
+            Arc::new(cfg.for_slot(slot + 1)),
+            statuses.clone(),
+        );
         tasks.spawn(async move {
             bot::run(token, slot, db, cfg, statuses).await;
             Ok(())
@@ -148,12 +189,14 @@ async fn main() -> Result<()> {
         Ok(())
     });
     // Stop the whole application if any essential task fails, rather than silently lose retention or status.
+    std::fs::write(dir.join("ready"), b"")?;
     let mut prepared = None;
     let result = tokio::select! {
         plan=updates.watch(access), if update::Prepared::installed()=>{
             prepared=Some(plan);
             Ok(())
         }
+        _=supervisor::stop(&dir)=>Ok(()),
         result=tokio::signal::ctrl_c()=>result.map_err(anyhow::Error::from),
         result=tasks.join_next()=>match result {Some(Ok(Err(e)))=>Err(e),Some(Err(e))=>Err(e.into()),_=>Err(anyhow::anyhow!("An essential task stopped"))},
     };
@@ -165,13 +208,25 @@ async fn main() -> Result<()> {
         db.run(|_| Ok(())).await?; // SQLite commit barrier and pending file removals
         let version = plan.version.clone();
         let restart = automatic && !plan.is_rollback();
-        let executable = std::env::current_exe()?;
-        if restart {
-            session.remember(&statuses.read().await)?;
-        }
-        plan.apply()?;
-        if restart {
-            return session.launch(&executable, imported);
+        session.remember(&statuses.read().await)?;
+        if plan.is_rollback() {
+            plan.apply()?;
+            history::event("Manual rollback", &version, "");
+        } else {
+            let state = supervisor::Switch {
+                version: version.clone(),
+                notes: updates.notes(),
+                restart,
+                deadline: session.access.lock_at(),
+                stopped: session.stopped,
+            };
+            std::fs::write(dir.join("request"), serde_json::to_vec(&state)?)?;
+            if let Err(e) = plan.guarded(&dir) {
+                history::event("Update failed", &version, &state.notes);
+                return Err(e);
+            }
+            std::fs::write(dir.join("swapped"), b"")?;
+            return Ok(());
         }
         if mode.files() {
             println!("Installed {version}V. Start Message Saver again to resume.");

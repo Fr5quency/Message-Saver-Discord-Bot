@@ -1,0 +1,227 @@
+'use strict';
+// Translate interface strings only. Archive content, user names, IDs and TOML
+// are never used as translation keys or sent to a translation service.
+const arabic=new Map(`Install app|تثبيت التطبيق
+Lock dashboard|قفل اللوحة
+FR5QUENCY / LOCAL ARCHIVE|FR5QUENCY / الأرشيف المحلي
+Unlock your archive|افتح أرشيفك
+Enter the dashboard token from your .env file. This tab stays signed in across automatic updates. Lock it before you leave.|أدخل رمز اللوحة من ملف ‎.env. سيبقى تسجيل الدخول فعالاً خلال التحديث التلقائي. اقفل اللوحة قبل المغادرة.
+Dashboard token|رمز لوحة التحكم
+Enter DASHBOARD_TOKEN|أدخل DASHBOARD_TOKEN
+Unlock dashboard →|فتح لوحة التحكم ←
+SOFTWARE UPDATE|تحديث البرنامج
+Ignore|تجاهل
+Update|تحديث
+Overview|نظرة عامة
+Connecting|جارٍ الاتصال
+5s refresh|تحديث كل ٥ ثوانٍ
+Live|مباشر
+Stored messages|الرسائل المحفوظة
+Bot slots|عدد البوتات
+Retention · days|مدة الحفظ بالأيام
+Server scope|نطاق الخوادم
+Archive|الأرشيف
+Explore|تصفح
+Bots|البوتات
+Activity|النشاط
+Notifications|الإشعارات
+Settings|الإعدادات
+Message archive|أرشيف الرسائل
+Follow newest|متابعة الأحدث
+Pause live|إيقاف العرض مؤقتاً
+Resume live|استئناف العرض
+Message contains|محتوى الرسالة
+Search messages…|ابحث في الرسائل…
+Server ID|معرّف الخادم
+Channel ID|معرّف القناة
+First bot ID|معرّف أول بوت
+Author username|اسم المستخدم
+Author IDs|معرّفات الكتّاب
+Message ID|معرّف الرسالة
+All servers|كل الخوادم
+All channels|كل القنوات
+All bots|كل البوتات
+Username contains…|جزء من اسم المستخدم…
+Comma-separated IDs|معرّفات مفصولة بفواصل
+Exact ID|المعرّف الكامل
+From · UTC|من · UTC
+Through · UTC|حتى · UTC
+Search|بحث
+Clear|مسح
+Advanced search|بحث متقدم
+Exact phrase|عبارة مطابقة
+Case-sensitive phrase|عبارة تراعي حالة الأحرف
+Attachments|المرفقات
+Any|الكل
+With attachments|مع مرفقات
+Without attachments|بلا مرفقات
+Min characters|أقل عدد للأحرف
+Max characters|أقصى عدد للأحرف
+Attachment filters cover messages recorded since 2.4V. Only counts are stored.|تعمل فلاتر المرفقات من الإصدار 2.4V. يُحفظ العدد فقط.
+Older messages may show the last known or current Discord username. Exports use the last search and include up to 10,000 matches. Keep downloaded copies private.|قد تعرض الرسائل القديمة آخر اسم معروف أو الاسم الحالي. يشمل التصدير حتى ١٠ آلاف نتيجة من آخر بحث. حافظ على خصوصية النسخ.
+Time · UTC|الوقت · UTC
+Server / channel|الخادم / القناة
+Author|الكاتب
+Message|الرسالة
+Recording bot|البوت المسجل
+← Previous|السابق →
+Next →|← التالي
+Page|صفحة
+Privacy controls|الخصوصية
+Remove an author’s stored messages and stop automatic saving. They can opt back in per channel. Exports and backup copies remain separate.|احذف رسائل الكاتب وأوقف حفظها تلقائياً. يمكنه الاشتراك مجدداً لكل قناة. لا يشمل الحذف النسخ المصدرة والاحتياطية.
+Discord author ID|معرّف الكاتب في ديسكورد
+Purge and revoke|حذف وإلغاء الاشتراك
+Server explorer|تصفح الخوادم
+Refresh|تحديث
+Choose a channel to view its messages. Counts reflect the retained dashboard archive.|اختر قناة لعرض رسائلها. الأعداد تخص الرسائل المحفوظة في اللوحة.
+Notification center|مركز الإشعارات
+All events|كل الأحداث
+Update history|سجل التحديثات
+Backups|النسخ الاحتياطية
+Bots and errors|البوتات والأخطاء
+Bot connections|اتصالات البوتات
+Per session|لهذه الجلسة
+Latency uses the last gateway heartbeat. Permission checks use cached channels and may take a minute. Stopped bots stay off until started or the app reopens.|يُحسب التأخير من آخر نبضة اتصال. قد يستغرق فحص أذونات القنوات المتاحة دقيقة. تبقى البوتات المتوقفة متوقفة إلى أن تشغّلها أو تعيد فتح التطبيق.
+Bot|البوت
+Status / uptime|الحالة والمدة
+Latency|زمن الاستجابة
+Saved|المحفوظ
+Reconnects|إعادة الاتصال
+Errors / diagnostics|الأخطاء والتشخيص
+Controls|التحكم
+Start|تشغيل
+Stop|إيقاف
+Restart|إعادة التشغيل
+Connected|متصل
+Disconnected|غير متصل
+Starting|جارٍ التشغيل
+Stopped|متوقف
+Stopping|جارٍ الإيقاف
+System diagnostics|تشخيص النظام
+Run checks|بدء الفحص
+Check the database, configuration, disk space and cached Discord permissions.|افحص قاعدة البيانات والإعدادات والمساحة وأذونات ديسكورد المتاحة.
+Message activity|نشاط الرسائل
+Hour · last 24 hours|بالساعة · آخر ٢٤ ساعة
+Day|اليوم
+Server|الخادم
+Channel|القناة
+Retained dashboard messages · UTC · Select a bar to search its messages.|الرسائل المحفوظة · UTC · اختر عموداً لعرض رسائله.
+Storage|التخزين
+Capacity uses free space and the current average database and log size per message. Future backups and other files will also use space.|السعة تقديرية حسب المساحة المتاحة ومتوسط حجم الرسائل والسجلات. تستهلك النسخ الاحتياطية والملفات الأخرى مساحة إضافية.
+Storage by server|التخزين لكل خادم
+Message text bytes and encrypted files. Database overhead and backups are separate.|حجم النصوص والملفات المشفّرة دون ملفات قاعدة البيانات الإضافية والنسخ الاحتياطية.
+Encrypted backups|نسخ احتياطية مشفّرة
+Set BACKUP_PASSWORD, BACKUP_INTERVAL_HOURS and BACKUP_KEEP in .env, then restart. Keep the password and original .env separately. Backups in data/backups may retain deleted messages until rotated.|اضبط BACKUP_PASSWORD وBACKUP_INTERVAL_HOURS وBACKUP_KEEP في ‎.env ثم أعد التشغيل. احفظ كلمة المرور والملف الأصلي بشكل منفصل. قد تبقى الرسائل المحذوفة في النسخ حتى استبدالها.
+Appearance|المظهر
+Saved in this browser on this device.|يُحفظ في هذا المتصفح على هذا الجهاز.
+Theme|السمة
+Dark|داكن
+Light|فاتح
+AMOLED black|أسود AMOLED
+Accent|لون التمييز
+Reset|إعادة الضبط
+Desktop notifications|إشعارات سطح المكتب
+Get an alert when a bot disconnects or reconnects, or an update arrives. Keep this dashboard unlocked. For native alerts without a browser, use DESKTOP_NOTIFICATIONS=1 in .env and restart.|تلقَّ تنبيهاً عند انقطاع الاتصال أو عودته أو توفر تحديث. اترك اللوحة مفتوحة. للتنبيهات دون المتصفح فعّل إشعارات سطح المكتب وأعد التشغيل.
+Enable browser alerts|تفعيل إشعارات المتصفح
+Disable browser alerts|إيقاف إشعارات المتصفح
+Software updates|تحديثات البرنامج
+Check for updates|البحث عن تحديثات
+Roll back to 2.3.2V|الرجوع إلى 2.3.2V
+Latest changelog|آخر التغييرات
+Configuration|إعدادات البرنامج
+Reload file|إعادة تحميل الملف
+Save config.toml|حفظ config.toml
+Changes apply at restart. A shorter retention period or narrower channel list can permanently remove messages. Enabling all servers changes who is recorded. Obtain permission and notify members first.|تُطبّق التغييرات بعد إعادة التشغيل. قد يؤدي تقليل المدة أو القنوات إلى حذف رسائل نهائياً. احصل على الإذن وأبلغ الأعضاء قبل تفعيل كل الخوادم.
+Retention days|أيام الحفظ
+Dashboard port|منفذ اللوحة
+Terminal lock in minutes|قفل الطرفية بالدقائق
+Low disk warning in MiB|حد التحذير بالميبيبايت
+Automatic backups|النسخ التلقائي
+Use .env|اتباع ‎.env
+On|تشغيل
+Off|إيقاف
+Auto-update|التحديث التلقائي
+Allow DM opt-in|السماح بالاشتراك في حفظ الخاص
+Archive all servers|أرشفة كل الخوادم
+Selected channels|القنوات المحددة
+Server ID, channel ID|معرّف الخادم، معرّف القناة
+One pair per line. An empty list with all servers off removes server messages at restart. Backups require BACKUP_PASSWORD in .env.|زوج واحد في كل سطر. إذا كانت القائمة فارغة وأرشفة كل الخوادم معطلة، تُحذف رسائل الخوادم عند إعادة التشغيل. يلزم BACKUP_PASSWORD للنسخ.
+Bot profiles|ملفات البوتات
+Add profile|إضافة ملف
+Slots follow token order. Profiles can narrow the global limits. Leave channel IDs blank to inherit the global scope.|الترتيب حسب الرموز. يمكن تضييق النطاق العام لكل بوت. اترك معرّفات القنوات فارغة لاعتماد النطاق العام.
+Advanced TOML editor|محرر TOML متقدم
+Bot slot|رقم البوت
+Allowed channel IDs|معرّفات القنوات المسموحة
+Record messages|حفظ الرسائل
+Remove|إزالة
+Low disk space. Review storage in Activity.|المساحة منخفضة. راجع التخزين في النشاط.
+No events yet|لا توجد أحداث بعد
+No matching records|لا توجد نتائج
+Direct messages|الرسائل الخاصة
+Username unavailable|اسم المستخدم غير متوفر
+Dashboard locked.|اللوحة مقفلة.
+Invalid dashboard token|رمز اللوحة غير صحيح
+Text|نصوص
+Protected logs|السجلات المحمية
+Database|قاعدة البيانات
+Disk free|المساحة المتاحة
+More messages · est.|السعة المتبقية تقريباً
+Low disk space|مساحة منخفضة
+SQLite database|قاعدة بيانات SQLite
+Passed|سليم
+Checking…|جارٍ الفحص…
+Changelog|التغييرات
+No cached warnings|لا تحذيرات معروفة
+Check free space|راجع المساحة المتاحة
+Review config.toml and bot slots|راجع config.toml وأرقام البوتات
+Check database integrity and permissions|راجع سلامة قاعدة البيانات والأذونات
+Disabled|معطّل
+Scheduled|مجدول
+Latest|آخر إصدار
+Update available|تحديث متوفر
+No changelog available.|لا يتوفر سجل تغييرات.
+Saving|جارٍ الحفظ
+Missing backup password|كلمة مرور النسخ غير موجودة
+Invalid backup settings|إعدادات النسخ غير صالحة
+Failed · retry in one minute|فشل النسخ · إعادة المحاولة بعد دقيقة
+Installed|مثبّت
+First launch|التشغيل الأول
+Backup saved|تم النسخ الاحتياطي
+Backup failed|فشل النسخ الاحتياطي
+Update failed|فشل التحديث
+Bot error|خطأ في البوت
+Automatic rollback|رجوع تلقائي
+Manual rollback|رجوع يدوي
+Crash recovery|التعافي بعد التعطل
+Recovery stopped|توقف التعافي
+Live · Newest first|مباشر · الأحدث أولاً
+Newest first · Checking every five seconds|الأحدث أولاً · فحص كل خمس ثوانٍ
+Live view paused · Recording continues|العرض متوقف مؤقتاً · الحفظ مستمر
+Older messages · Return to page 1 for live updates|رسائل قديمة · ارجع للصفحة الأولى للعرض المباشر
+Editing config.toml · Restart required after saving|تعديل config.toml · أعد التشغيل بعد الحفظ
+Saved. Restart Message Saver to apply changes.|تم الحفظ. أعد تشغيل البرنامج لتطبيق التغييرات.
+Visual changes pending. Save or reload before editing TOML.|تعديلات معلّقة. احفظ أو أعد التحميل قبل تعديل TOML.
+Review the highlighted fields.|راجع الحقول المحددة.
+Use one server and channel pair per line.|أدخل معرّف الخادم والقناة في كل سطر.
+Every bot already has a profile.|لكل بوت ملف بالفعل.
+Save config.toml? After restart, retention and channel changes can delete archived messages or expand recording. Confirm that recording is authorized.|هل تريد حفظ الإعدادات؟ قد تُحذف رسائل أو يتسع نطاق الحفظ عند إعادة التشغيل. تأكد من الإذن.
+Discard unsaved changes and reload config.toml?|هل تريد تجاهل التعديلات وإعادة تحميل الملف؟
+Delete this author’s messages and stop saving their posts across all servers?|هل تريد حذف رسائل الكاتب وإيقاف حفظها في كل الخوادم؟`.split('\n').map(row=>row.split('|')));
+let rtl=false;
+try{rtl=localStorage.getItem('ms-language')==='ar';}catch{}
+function tr(value){return rtl?(arabic.get(value)||value):value;}
+function localize(){
+  const root=document.documentElement;
+  root.lang=rtl?'ar':'en';root.dir=rtl?'rtl':'ltr';
+  const language=document.getElementById('language');
+  language.textContent=rtl?'English':'العربية';language.lang=rtl?'en':'ar';
+  if(!rtl)return;
+  document.querySelector('footer').textContent='Message Saver  /  2.4.0V  ·  لوحة محلية';
+  const nodes=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);
+  while(nodes.nextNode()){
+    const node=nodes.currentNode,key=node.data.trim().replace(/\s+/g,' ');
+    if(arabic.has(key))node.data=node.data.replace(node.data.trim(),tr(key));
+  }
+  document.querySelectorAll('[placeholder]').forEach(el=>el.placeholder=tr(el.placeholder));
+}
+localize();

@@ -155,3 +155,42 @@ progress::-moz-progress-bar{background:var(--accent)}
 .chartbar{grid-template-columns:105px 1fr 50px;gap:8px}
 .archive .stamp .identityId{margin:0}
 }
+
+/* Archive navigation and settings */
+.navtools{align-items:center}
+#logout{margin-left:0}
+#language,#install{color:var(--lav)}
+#advanced,#raw,#tree details{margin-top:16px}
+.options,#profiles fieldset{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(205px,100%),1fr));gap:16px;margin:14px 0;align-items:end}
+.options select{width:100%}
+.options .check,#profiles .check{min-height:42px;display:flex;align-items:center;gap:10px}
+.check input{accent-color:var(--accent);cursor:pointer}
+fieldset{border:1px solid var(--line);border-radius:14px;min-width:0;padding:16px}
+#channelList,#config{margin-top:8px}
+.listing{margin-top:14px;max-height:60vh;overflow:auto}
+.listing .entry,#tree button{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:14px 4px;border:0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.entry details{width:100%}
+.entryInfo{font-size:.85rem;color:var(--dim)}
+.entryName{font-weight:550;unicode-bidi:isolate}
+#tree summary{background:var(--field);padding:14px;border-radius:9px;overflow-wrap:anywhere}
+#tree button{width:100%;padding-inline:22px;text-align:start;background:none}
+#tree button:hover{background:var(--hover);color:var(--mint)}
+#diskWarning,.warning .entryInfo{color:#ffb573;padding:10px;background:#372537;border-radius:10px}
+[dir=rtl] :is(table,.chartbar){text-align:right}
+[dir=rtl] :is(.actions,.live){margin-right:auto;margin-left:0}
+[dir=rtl] :is(h1,h2,.kicker,th,strong){letter-spacing:normal}
+[dir=rtl] .status:before,[dir=rtl] .live:before{margin:0 0 0 7px}
+.content,.identityId,.stamp,.username,.place{unicode-bidi:plaintext}
+@media(max-width:600px){
+.tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+.tabs button{padding:10px 2px}
+#language,#logout{min-height:34px;padding:6px 9px}
+.options{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.options select{font-size:12px;padding:6px}
+[dir=rtl] .archive td:nth-child(3):not(:empty):before{content:"الكاتب · "}
+[dir=rtl] .archive td:nth-child(5):not(:empty):before{content:"البوت · "}
+[dir=rtl] .fleet td:nth-child(3):before{content:"زمن الاستجابة"}
+[dir=rtl] .fleet td:nth-child(4):before{content:"المحفوظ"}
+[dir=rtl] .fleet td:nth-child(5):before{content:"إعادة الاتصال"}
+[dir=rtl] .fleet td:nth-child(6):before{content:"الأخطاء"}
+}

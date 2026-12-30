@@ -1,22 +1,25 @@
 <img width="1774" height="887" alt="Message Saver Bot artwork" src="https://github.com/user-attachments/assets/8fd9c5e5-c2f8-4975-9d97-80a2681bb0d3" />
 
-## Message Saver 2.3.2V for Windows, Android (Termux) and Linux
+## Message Saver 2.4V for Windows, Android (Termux) and Linux
 
-[Download Windows installer](https://github.com/Fr5quency/Message-Saver-Discord-Bot/releases/download/MessageSaver2.3.2V/MessageSaverBot-Setup.exe) · [Download Termux and Linux installer](https://github.com/Fr5quency/Message-Saver-Discord-Bot/releases/download/MessageSaver2.3.2V/setup-termux.sh)
+[Download Windows installer](https://github.com/Fr5quency/Message-Saver-Discord-Bot/releases/download/MessageSaver2.4V/MessageSaverBot-Setup.exe) · [Download Termux and Linux installer](https://github.com/Fr5quency/Message-Saver-Discord-Bot/releases/download/MessageSaver2.4V/setup-termux.sh)
 
-### What's new in 2.3.2V
+### What's new in 2.4V
 
-With **auto-update On**, verified updates now restart Message Saver in the same mode. Running bots reconnect, manually stopped slots stay stopped and the hourly terminal lock keeps its deadline.
+- **Recovery** restarts a crashed worker in the same mode. Three retries in five minutes prevent restart loops. Future in-app upgrades keep the previous files until the new worker starts and restore them if startup fails.
+- **Archive** streams changes to the first page. **Explore** opens servers and channels. Search for exact phrases, up to 50 comma-separated author IDs, character ranges and messages with or without attachments. Only the attachment count is recorded from 2.4V onward.
+- **Notifications** shows bot events, errors, backups and update history with dates, outcomes and available release notes. **Bots → Run checks** checks configuration, SQLite, disk space and cached permissions.
+- **Activity** shows text and encrypted file usage by server. The dashboard warns below 512 MiB free by default.
+- **Settings** adds visual controls and bot profiles with recording, DM, channel and retention limits. The advanced TOML editor remains available.
+- **العربية** switches the dashboard to Arabic with a right-to-left layout. In a compatible browser, choose **Install app** or **Add to Home Screen** on the same device. The installed dashboard still needs the local bot running. It never caches your archive offline.
 
-Leave your dashboard tabs open. They refresh to the new version on the same port. Signed-in tabs reconnect using a single-use code without storing the dashboard token. Locked tabs stay locked.
+**Upgrading from 2.3.2V** with `auto-update=On` resumes your previous mode and unlocked dashboard tabs. Manual updates and versions through 2.3.1V require a final reopen. Automatic installation stays **Off** by default. The menu and executable use **2.4.0**.
 
-**Coming from 2.3.1V or earlier?** Reopen the app, choose your mode and sign in once after installing 2.3.2V. Hands-free restarts begin with the next automatic update.
-
-Automatic installation stays **Off** by default. To enable it, set `auto-update = "On"` or `auto-update=On` in `config.toml` above any `[[channels]]` blocks and restart. Check the active setting in **Settings**. Rolling back to 2.3.1V resets automatic installation to Off.
+Keep private backups. Profiles follow the order of your bot tokens. They only restrict the global recording scope. Review and remove profiles before a manual downgrade to 2.3.2V. Automatic recovery after a failed upgrade preserves the previous configuration.
 
 ### Update an existing installation
 
-Back up your settings and logs privately first. **2.3.1V**, **2.3V** and **2.2.4V** check at startup and every three minutes. **2.2.2V** and **2.2.3V** check every six hours or when restarted. The menu shows **2.3.2V** after upgrading. The internal version number is **2.3.2**.
+Back up your settings and logs privately first. **2.3.2V**, **2.3.1V**, **2.3V** and **2.2.4V** check at startup and every three minutes. **2.2.2V** and **2.2.3V** check every six hours or when restarted. The menu shows **2.4.0V** after upgrading. The internal version number is **2.4.0**.
 
 - **Dashboard** — Sign in and click **Update** or **Ignore**.
 - **Windows terminal** — Choose **Yes** to update or **No** to ignore.
@@ -24,7 +27,7 @@ Back up your settings and logs privately first. **2.3.1V**, **2.3V** and **2.2.4
 
 **Ignore** hides that version for the session. **Update** downloads the installer, checks its size and SHA-256 against GitHub and prepares it while the bots continue saving. Keep the app open until it finishes. On Termux and Linux, keep the Rust build tools installed.
 
-The app finishes pending writes, stops all bots in the session and replaces its files in the same folder. It preserves existing `.env` and `config.toml` values, fills in missing defaults and leaves your data and encrypted logs in place. **Start Message Saver again after the session closes.** Messages sent while offline cannot be recovered.
+The app finishes pending writes, stops all bots in the session and replaces its files in the same folder. It preserves existing `.env` and `config.toml` values, fills in missing defaults and leaves your data and encrypted logs in place. For a manual update, start Message Saver again after the session closes. Messages sent while offline cannot be recovered.
 
 ### Manual installation for new users and older versions
 
@@ -34,7 +37,7 @@ For manual upgrades, stop all running copies first. Back up `.env`, `config.toml
 
 1. Download and run **MessageSaverBot-Setup.exe**. The installer is unsigned. For an upgrade, choose the same installation folder.
 2. Open **Start → Message Saver Bot V2 → Open Setup Folder**. For a first install, follow **First setup** below.
-3. Open **Start → Message Saver Bot V2 → Start Bot** and check for **2.3.2V**. Use **Open Protected Logs** to browse offline.
+3. Open **Start → Message Saver Bot V2 → Start Bot** and check for **2.4.0V**. Use **Open Protected Logs** to browse offline.
 
 ### Android with Termux
 
@@ -49,7 +52,7 @@ For manual upgrades, stop all running copies first. Back up `.env`, `config.toml
 
    ```bash
    cd ~
-   curl -fL https://github.com/Fr5quency/Message-Saver-Discord-Bot/releases/download/MessageSaver2.3.2V/setup-termux.sh -o setup-termux-2.3.2.sh && bash setup-termux-2.3.2.sh
+   curl -fL https://github.com/Fr5quency/Message-Saver-Discord-Bot/releases/download/MessageSaver2.4V/setup-termux.sh -o setup-termux-2.4.0.sh && bash setup-termux-2.4.0.sh
    ```
 
 3. Keep Termux open while the bot builds. When installation finishes, follow **First setup** if needed, then run the launcher.
@@ -67,11 +70,11 @@ For manual upgrades, stop all running copies first. Back up `.env`, `config.toml
    sudo apt install build-essential curl tar sed coreutils nano
    ```
 
-2. After installing Rust, open a new terminal and run the following as your normal user. The installer downloads the fixed 2.3.2V source, runs the tests and builds locally.
+2. After installing Rust, open a new terminal and run the following as your normal user. The installer downloads the fixed 2.4V source, runs the tests and builds locally.
 
    ```bash
    cd ~
-   curl -fL https://github.com/Fr5quency/Message-Saver-Discord-Bot/releases/download/MessageSaver2.3.2V/setup-termux.sh -o setup-termux-2.3.2.sh && bash setup-termux-2.3.2.sh
+   curl -fL https://github.com/Fr5quency/Message-Saver-Discord-Bot/releases/download/MessageSaver2.4V/setup-termux.sh -o setup-termux-2.4.0.sh && bash setup-termux-2.4.0.sh
    ```
 
 3. Follow **First setup** if needed, then run the launcher.
@@ -96,7 +99,7 @@ nano config.toml
 
 ### Check the installation
 
-The startup menu should show **Message Saver 2.3.2V**. In modes **2** and **3**, open the [local dashboard](http://127.0.0.1:8787) on the same device if using the default port. To open existing logs in Termux or Linux without starting another bot, choose **4** or run the following command.
+The startup menu should show **Message Saver 2.4.0V**. In modes **2** and **3**, open the [local dashboard](http://127.0.0.1:8787) on the same device if using the default port. To open existing logs in Termux or Linux without starting another bot, choose **4** or run the following command.
 
 ```bash
 bash ~/.local/share/message-saver-bot/start-bot.sh --logs

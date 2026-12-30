@@ -42,7 +42,20 @@ fn merge_toml(old: &str, template: &str, rollback: bool) -> Result<String> {
     fill_missing(doc.as_table_mut(), defaults.as_table());
     // Fall back to Off so the previous version cannot immediately undo a rollback.
     if rollback {
-        doc.remove("auto-update");
+        // Never silently broaden a recording scope on older builds.
+        ensure!(
+            !doc.contains_key("profiles"),
+            "Review and remove bot profiles before downgrading"
+        );
+        for key in [
+            "auto-update",
+            "terminal_lock_minutes",
+            "backups",
+            "desktop_notifications",
+            "low_disk_mb",
+        ] {
+            doc.remove(key);
+        }
     }
     Ok(doc.to_string())
 }
@@ -263,8 +276,16 @@ impl Prepared {
     // Stage and backup on the same filesystem. Only replace the explicit allowlist.
     // Keep the old executable first so a Windows sharing violation fails before any settings change.
     pub fn apply(self) -> Result<()> {
+        self.swap(None)
+    }
+
+    pub fn guarded(self, dir: &Path) -> Result<()> {
+        self.swap(Some(dir))
+    }
+
+    fn swap(self, guard: Option<&Path>) -> Result<()> {
         self.preflight()?;
-        let backup = self.work.path().join("old");
+        let backup = guard.unwrap_or(self.work.path()).join("old");
         fs::create_dir(&backup)?;
         let mut replaced = Vec::new();
         let result = (|| -> Result<()> {
@@ -292,7 +313,9 @@ impl Prepared {
                 }
             }
             if failed {
-                let path = self.work.keep();
+                let path = guard
+                    .map(Path::to_owned)
+                    .unwrap_or_else(|| self.work.keep());
                 anyhow::bail!(
                     "Recovery needed. Original files are in {}/old",
                     path.display()
@@ -304,9 +327,52 @@ impl Prepared {
     }
 }
 
+// Only restore files moved by the allowlisted swap. Never overwrite the database.
+pub fn undo(root: &Path, dir: &Path) -> Result<()> {
+    for name in [
+        BIN,
+        LAUNCHER,
+        ".env.example",
+        "config.example.toml",
+        "README.md",
+        ".env",
+        "config.toml",
+    ] {
+        let saved = dir.join("old").join(name);
+        if !regular(&saved)? {
+            continue;
+        }
+        let live = root.join(name);
+        if regular(&live)? {
+            fs::rename(&live, dir.join(format!("failed-{name}")))?;
+        }
+        fs::rename(saved, live)?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn failed_boot_restores_only_replaced_files() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let dir = tempfile::tempdir_in(root.path())?;
+        let old = dir.path().join("old");
+        fs::create_dir(&old)?;
+        for file in [BIN, "config.toml", ".env", "README.md"] {
+            fs::write(old.join(file), "working")?;
+            fs::write(root.path().join(file), "broken")?;
+        }
+        fs::write(root.path().join("other"), "private")?;
+        fs::write(old.join("other"), "changed")?;
+        undo(root.path(), dir.path())?;
+        for file in [BIN, "config.toml", ".env", "README.md"] {
+            assert_eq!(fs::read_to_string(root.path().join(file))?, "working");
+        }
+        assert_eq!(fs::read_to_string(root.path().join("other"))?, "private");
+        Ok(())
+    }
     #[test]
     fn update_preference_survives_merge_and_rollback_remains_readable() {
         let template = include_str!("../../config.example.toml");

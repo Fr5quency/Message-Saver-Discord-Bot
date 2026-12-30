@@ -1,3 +1,5 @@
+#[path = "dashboard_extra.rs"]
+mod extra;
 use crate::session::Auth;
 use crate::{
     bot::Statuses,
@@ -45,7 +47,12 @@ fn validate(f: &Filter) -> std::result::Result<(), (StatusCode, &'static str)> {
         || (f.end > 0 && f.end <= f.start)
         || f.offset > 100_000
         || (f.guild != "DM" && !f.guild.is_empty() && !valid_id(&f.guild))
-        || [&f.channel, &f.bot, &f.message, &f.author]
+        || f.exact.len() > 256
+        || !matches!(f.files.as_str(), "" | "yes" | "no")
+        || f.max.is_some_and(|n| n < f.min)
+        || (!f.author.is_empty()
+            && (f.author.split(',').count() > 50 || f.author.split(',').any(|id| !valid_id(id))))
+        || [&f.channel, &f.bot, &f.message]
             .iter()
             .any(|s| !s.is_empty() && !valid_id(s))
     {
@@ -93,7 +100,7 @@ async fn security(State(a): State<App>, req: Request, next: Next) -> Response {
         HeaderValue::from_static("nosniff"),
     );
     h.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
-    h.insert(header::CONTENT_SECURITY_POLICY,HeaderValue::from_static("default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"));
+    h.insert(header::CONTENT_SECURITY_POLICY,HeaderValue::from_static("default-src 'none'; manifest-src 'self'; worker-src 'self'; img-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"));
     h.insert(
         header::REFERRER_POLICY,
         HeaderValue::from_static("no-referrer"),
@@ -105,7 +112,7 @@ async fn stats(State(a): State<App>) -> ApiResult {
     let bots = a.statuses.read().await.clone();
     let revision = a.db.revision().await.map_err(internal)?;
     let backup = a.backups.lock().unwrap().clone();
-    Ok(Json(json!({"backup":backup,"time":now(),"revision":revision,"release":a.updates.info(),"update":a.updates.status(),"count":count,"bots":bots,"retention_days":a.cfg.retention_days,"channels":a.cfg.channels.len(),"archive_all_servers":a.cfg.archive_all_servers})).into_response())
+    Ok(Json(json!({"low_disk":crate::insights::free().is_some_and(|n|n<a.cfg.low_disk_mb*1048576),"backup":backup,"time":now(),"revision":revision,"release":a.updates.info(),"update":a.updates.status(),"count":count,"bots":bots,"retention_days":a.cfg.retention_days,"channels":a.cfg.channels.len(),"archive_all_servers":a.cfg.archive_all_servers})).into_response())
 }
 async fn messages(State(a): State<App>, Query(f): Query<Filter>) -> ApiResult {
     validate(&f)?;
@@ -175,6 +182,7 @@ async fn export_csv(State(a): State<App>, Query(mut f): Query<Filter>) -> ApiRes
             "channel",
             "author",
             "content",
+            "attachments",
             "created_unix",
             "edited_unix",
             "bot",
@@ -186,6 +194,7 @@ async fn export_csv(State(a): State<App>, Query(mut f): Query<Filter>) -> ApiRes
                 safe_cell(&r.channel),
                 safe_cell(&r.author),
                 safe_cell(&r.content),
+                r.attachments.map(|n| n.to_string()).unwrap_or_default(),
                 r.created.to_string(),
                 r.edited.to_string(),
                 safe_cell(&r.bot),
@@ -215,6 +224,12 @@ struct Decision {
     action: String,
 }
 async fn decide(State(a): State<App>, Json(d): Json<Decision>) -> ApiResult {
+    if d.action == "rollback" && Config::settings().is_ok_and(|c| !c.profiles.is_empty()) {
+        return Err((
+            StatusCode::CONFLICT,
+            "Review and remove profiles before downgrading. 2.3.2V cannot enforce per-bot limits.",
+        ));
+    }
     if !a.updates.decide(&d.version, &d.action) {
         return Err((
             StatusCode::CONFLICT,
@@ -257,7 +272,17 @@ async fn control(State(a): State<App>, Json(c): Json<Control>) -> ApiResult {
             "This action is unavailable for the current bot state",
         ));
     }
-    Ok(Json(json!({"state":bot.state})).into_response())
+    let state = bot.state.clone();
+    let mut bitmap = vec![0u8; bots.len().div_ceil(8)];
+    for (i, b) in bots.iter().enumerate() {
+        if !*b.health.control.borrow() {
+            bitmap[i / 8] |= 1 << (i % 8);
+        }
+    }
+    if let Ok(dir) = crate::supervisor::worker_dir() {
+        let _ = std::fs::write(dir.join("stopped"), bitmap);
+    }
+    Ok(Json(json!({"state":state})).into_response())
 }
 #[derive(Deserialize)]
 struct Edit {
@@ -270,7 +295,8 @@ async fn settings() -> ApiResult {
         .await
         .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "Settings unavailable"))?
         .map_err(|_| (StatusCode::BAD_REQUEST, "Cannot read config.toml"))?;
-    Ok(Json(json!({"text":text})).into_response())
+    let settings = Config::parse(&text).ok();
+    Ok(Json(json!({"text":text,"settings":settings})).into_response())
 }
 fn read_settings(path: &std::path::Path) -> Result<String> {
     let meta = path.symlink_metadata()?;
@@ -310,7 +336,9 @@ async fn save_settings(State(a): State<App>, Json(e): Json<Edit>) -> ApiResult {
         })?;
     Ok(Json(json!({"restart":true})).into_response())
 }
+#[allow(clippy::too_many_arguments)]
 pub async fn serve(
+    listener: tokio::net::TcpListener,
     db: Db,
     cfg: Arc<Config>,
     statuses: Statuses,
@@ -319,7 +347,6 @@ pub async fn serve(
     mode: crate::access::Mode,
     updates: crate::update::Updates,
 ) -> Result<()> {
-    let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, cfg.port)).await?;
     let a = App {
         db,
         cfg,
@@ -351,6 +378,60 @@ pub async fn serve(
                 )
             }),
         )
+        .route(
+            "/manifest.webmanifest",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "application/manifest+json")],
+                    &include_bytes!("../web/manifest.webmanifest")[..],
+                )
+            }),
+        )
+        .route(
+            "/sw.js",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+                    &include_bytes!("../web/sw.js")[..],
+                )
+            }),
+        )
+        .route(
+            "/language.js",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+                    &include_bytes!("../web/language.js")[..],
+                )
+            }),
+        )
+        .route(
+            "/tools.js",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+                    &include_bytes!("../web/tools.js")[..],
+                )
+            }),
+        )
+        .route(
+            "/icon192.png",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "image/png")],
+                    &include_bytes!("../web/icon192.png")[..],
+                )
+            }),
+        )
+        .route(
+            "/icon512.png",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "image/png")],
+                    &include_bytes!("../web/icon512.png")[..],
+                )
+            }),
+        )
         .route("/version", get(|| async { env!("CARGO_PKG_VERSION") }))
         .route(
             "/api/reload",
@@ -361,6 +442,11 @@ pub async fn serve(
                     .ok_or(StatusCode::TOO_MANY_REQUESTS)
             }),
         )
+        .route("/api/stream", get(extra::stream))
+        .route("/api/explorer", get(extra::explorer))
+        .route("/api/diagnostics", get(extra::diagnostics))
+        .route("/api/events", get(extra::events))
+        .route("/api/preview", post(extra::preview))
         .route("/api/stats", get(stats))
         .route("/api/messages", get(messages))
         .route("/api/export/json", get(export_json))

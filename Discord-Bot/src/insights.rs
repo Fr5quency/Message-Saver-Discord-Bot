@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 use std::path::Path;
 
 #[cfg(unix)]
-fn free() -> Option<u64> {
+pub fn free() -> Option<u64> {
     let mut stat = std::mem::MaybeUninit::<libc::statvfs>::uninit();
     // SAFETY: statvfs initializes the out parameter on success.
     let stat = unsafe {
@@ -21,7 +21,7 @@ fn free() -> Option<u64> {
         .ok()
 }
 #[cfg(windows)]
-fn free() -> Option<u64> {
+pub fn free() -> Option<u64> {
     #[link(name = "kernel32")]
     extern "system" {
         fn GetDiskFreeSpaceExW(
@@ -55,7 +55,7 @@ pub async fn report(db: &Db, cutoff: i64) -> Result<Value> {
     let (hour,day,server,channel,count)=db.run(move |c|{
         let series=|field:&str,start:i64,order:&str| -> Result<Vec<(String,u64)>> {
             // All expressions and ordering are fixed below.
-            let mut stmt=c.prepare(&format!("SELECT {field},COUNT(*) FROM messages m WHERE content<>'' AND created>=?1 GROUP BY 1 ORDER BY {order}"))?;
+            let mut stmt=c.prepare(&format!("SELECT {field},COUNT(*) FROM messages m WHERE (content<>'' OR EXISTS(SELECT 1 FROM message_meta WHERE id=m.id AND web=1 AND attachments>0)) AND created>=?1 GROUP BY 1 ORDER BY {order}"))?;
             let rows=stmt.query_map([start],|r|Ok((r.get(0)?,r.get(1)?)))?;
             Ok(rows.collect::<rusqlite::Result<_>>()?)
         };
@@ -68,11 +68,18 @@ pub async fn report(db: &Db, cutoff: i64) -> Result<Value> {
     }).await?;
     tokio::task::spawn_blocking(move ||{
         let database=size("data/archive.sqlite")?;
-        let logs=size("Logs")?;
+        let mut by_server=std::collections::BTreeMap::<String,u64>::new();
+        let mut logs=0;
+        visit(Path::new("Logs"),4,&mut |path,len|{
+            logs+=len;
+            let server=path.components().nth(1).unwrap().as_os_str().to_string_lossy().into_owned();
+            *by_server.entry(server).or_default()+=len;
+            Ok(())
+        })?;
         let backups=size("data/backups")?;
         let available=free();
         let estimate=available.and_then(|n|Some(n / (database+logs).checked_div(count)?.max(1)));
-        Ok(json!({"hour":hour,"day":day,"server":server,"channel":channel,"database":database,"logs":logs,"backups":backups,"available":available,"estimate":estimate}))
+        Ok(json!({"log_sizes":by_server,"hour":hour,"day":day,"server":server,"channel":channel,"database":database,"logs":logs,"backups":backups,"available":available,"estimate":estimate}))
     }).await?
 }
 

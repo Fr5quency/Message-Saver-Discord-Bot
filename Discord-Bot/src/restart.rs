@@ -19,7 +19,7 @@ const MAX_BITMAP: usize = 384;
 pub struct Session {
     pub access: Access,
     pub seed: Zeroizing<[u8; 32]>,
-    stopped: Vec<u8>,
+    pub(crate) stopped: Vec<u8>,
 }
 
 impl Session {
@@ -129,7 +129,7 @@ impl Session {
         Ok(session)
     }
 
-    fn command(&self, exe: &Path) -> Result<Command> {
+    pub(crate) fn command(&self, exe: &Path) -> Result<Command> {
         // Less than 512 bytes, below the minimum pipe buffer size. Closing the
         // writer before launch makes a truncated handoff fail rather than hang.
         let (reader, writer) = io::pipe()?;
@@ -144,28 +144,6 @@ impl Session {
                 .stderr(std::process::Stdio::null());
         }
         Ok(cmd)
-    }
-
-    pub fn launch(&self, exe: &Path, imported: Vec<std::ffi::OsString>) -> Result<()> {
-        let mut cmd = self.command(exe)?;
-        cmd.arg("--resume-update");
-        for key in imported {
-            cmd.env_remove(key);
-        }
-        #[cfg(unix)]
-        {
-            use std::os::unix::process::CommandExt;
-            // Replace the current process so the shell, foreground tty and
-            // Termux launcher all keep the same process and signal handling.
-            Err(cmd.exec()).context("Installed update. Reopen Message Saver to resume")
-        }
-        #[cfg(windows)]
-        {
-            cmd.spawn()
-                .context("Installed update. Reopen Message Saver to resume")?;
-            // The new instance waits for release of our exclusive session lock.
-            std::process::exit(0);
-        }
     }
 }
 

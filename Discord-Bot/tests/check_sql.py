@@ -14,8 +14,8 @@ assert c.execute(ins,row).rowcount==1
 assert c.execute(ins,row).rowcount==0
 assert c.execute(edit,('1','2','10','new',102)).rowcount==1
 assert c.execute(edit,('1','2','10','old',101)).rowcount==0
-assert c.execute(search,(0,'new','','','',50,0,'','',0,0,'')).fetchone()[4]=='new'
-assert c.execute(search,(0,'new','','999','',50,0,'','',0,0,'')).fetchone() is None
+assert c.execute(search,(0,'new','','','',50,0,'','',0,0,'',0,None,'','')).fetchone()[4]=='new'
+assert c.execute(search,(0,'new','','999','',50,0,'','',0,0,'',0,None,'','')).fetchone() is None
 c.execute(tomb,('11',100));c.execute(rem,('1','2','11'))
 assert c.execute(ins,('11',*row[1:])).rowcount==0
 assert c.execute(cons,('1','2','3','12',False,103)).rowcount==1

@@ -2,16 +2,41 @@ use anyhow::{bail, Context, Result};
 use serde::Deserialize;
 use std::{collections::HashSet, env, fs};
 
-#[derive(Debug, Clone, Deserialize, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Deserialize, serde::Serialize, PartialEq, Eq, Hash)]
 #[serde(deny_unknown_fields)]
 pub struct Channel {
     pub guild: String,
     pub channel: String,
 }
 
-#[derive(Clone, Deserialize)]
+#[derive(Clone, PartialEq, Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Profile {
+    pub slot: usize,
+    pub record: bool,
+    pub save_dms: bool,
+    pub retention_days: u32,
+    #[serde(default)]
+    pub channels: Vec<String>,
+}
+fn hour() -> u64 {
+    60
+}
+fn threshold() -> u64 {
+    512
+}
+
+#[derive(Clone, Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
+    #[serde(default)]
+    pub profiles: Vec<Profile>,
+    #[serde(default = "hour")]
+    pub terminal_lock_minutes: u64,
+    #[serde(default = "threshold")]
+    pub low_disk_mb: u64,
+    pub desktop_notifications: Option<bool>,
+    pub backups: Option<bool>,
     pub retention_days: u32,
     pub port: u16,
     #[serde(
@@ -133,6 +158,22 @@ impl Config {
         if !(1..=30).contains(&self.retention_days) || self.port < 1024 {
             bail!("retention_days must be 1–30; port must be 1024–65535");
         }
+        if !(1..=60).contains(&self.terminal_lock_minutes)
+            || !(1..=1048576).contains(&self.low_disk_mb)
+        {
+            bail!("Invalid lock interval or disk threshold")
+        }
+        let mut slots = HashSet::new();
+        for p in &self.profiles {
+            if p.slot == 0
+                || p.slot > 3072
+                || !slots.insert(p.slot)
+                || !(1..=self.retention_days).contains(&p.retention_days)
+                || p.channels.iter().any(|c| !valid_id(c))
+            {
+                bail!("Profile needs a unique slot, valid channel IDs and retention within the global limit")
+            }
+        }
         let mut seen = HashSet::new();
         for c in &self.channels {
             if !valid_id(&c.guild) || !valid_id(&c.channel) || !seen.insert(c.channel.clone()) {
@@ -142,6 +183,25 @@ impl Config {
         Ok(())
     }
 
+    pub fn for_slot(&self, slot: usize) -> Self {
+        let mut cfg = self.clone();
+        cfg.profiles.retain(|p| p.slot == slot);
+        if let Some(p) = cfg.profiles.first() {
+            cfg.retention_days = p.retention_days;
+            cfg.save_dms &= p.save_dms && p.record;
+        }
+        cfg
+    }
+    pub fn permits_recording(&self, channel: &str, direct: bool) -> bool {
+        self.profiles.first().is_none_or(|p| {
+            p.record
+                && (if direct {
+                    p.save_dms
+                } else {
+                    p.channels.is_empty() || p.channels.iter().any(|id| id == channel)
+                })
+        })
+    }
     pub fn allowed(&self, guild: &str, channel: &str) -> bool {
         if guild == "DM" {
             return self.save_dms;

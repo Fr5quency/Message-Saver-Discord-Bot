@@ -13,6 +13,7 @@ pub struct Db {
     pub access: Access,
     pub activity: Arc<tokio::sync::RwLock<()>>,
     root: PathBuf,
+    pub changes:tokio::sync::watch::Sender<u64>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -29,10 +30,17 @@ pub struct MessageRow {
     pub bot: String,
     pub guild_name: String,
     pub channel_name: String,
+    pub attachments:Option<u32>,
+    #[serde(skip)] pub slot:usize,
+    #[serde(skip)] pub days:u32,
 }
 
 #[derive(Clone, Default, Deserialize)]
 pub struct Filter {
+    #[serde(default)] pub exact:String,
+    #[serde(default)] pub files:String,
+    #[serde(default)] pub min:u32,
+    #[serde(default)] pub max:Option<u32>,
     #[serde(default)] pub q: String,
     #[serde(default)] pub guild: String,
     #[serde(default)] pub channel: String,
@@ -63,6 +71,13 @@ CREATE TABLE IF NOT EXISTS messages (
  author TEXT NOT NULL, content TEXT NOT NULL, created INTEGER NOT NULL,
  edited INTEGER NOT NULL, bot TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS message_meta(
+ id TEXT PRIMARY KEY,slot INTEGER NOT NULL,expires INTEGER NOT NULL,attachments INTEGER,web INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS meta_expires ON message_meta(expires);
+CREATE TRIGGER IF NOT EXISTS drop_meta AFTER DELETE ON messages BEGIN
+ DELETE FROM message_meta WHERE id=OLD.id;
+END;
 CREATE INDEX IF NOT EXISTS msg_created ON messages(created DESC,id DESC);
 CREATE INDEX IF NOT EXISTS msg_author_time ON messages(author,created DESC,id DESC);
 CREATE INDEX IF NOT EXISTS msg_bot_time ON messages(bot,created DESC,id DESC);
@@ -100,7 +115,7 @@ impl Db {
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
         conn.execute_batch("PRAGMA secure_delete=ON; PRAGMA journal_mode=DELETE;")?;
         conn.execute_batch(SCHEMA)?;
-        Ok(Self { access, root, conn: Arc::new(Mutex::new(conn)), gate: Arc::new(Semaphore::new(1)), activity: Arc::new(tokio::sync::RwLock::new(())) })
+        Ok(Self { changes:tokio::sync::watch::channel(0).0,access, root, conn: Arc::new(Mutex::new(conn)), gate: Arc::new(Semaphore::new(1)), activity: Arc::new(tokio::sync::RwLock::new(())) })
     }
 
     // One blocking database operation at a time; never perform SQLite I/O on async workers.
@@ -108,11 +123,14 @@ impl Db {
     where T: Send + 'static, F: FnOnce(&mut Connection) -> Result<T> + Send + 'static {
         let permit = self.gate.clone().acquire_owned().await?;
         let conn = self.conn.clone();
+        let changes=self.changes.clone();
         let root = self.root.clone();
         tokio::task::spawn_blocking(move || {
             let _permit = permit;
             let mut conn = conn.lock().map_err(|_| anyhow!("Database lock poisoned"))?;
+            let before=conn.total_changes();
             let result=f(&mut conn)?;
+            if conn.total_changes()!=before{changes.send_replace(conn.total_changes());}
             logs::drain(&conn,&root)?;
             Ok(result)
         }).await?
@@ -151,6 +169,7 @@ impl Db {
             AND NOT EXISTS(SELECT 1 FROM removed WHERE id=?1)",
             params![m.id,m.guild,m.channel,m.author,text,m.created,m.edited,m.bot,cutoff,automatic && m.guild!="DM"])? > 0;
             if !saved { return Ok(false); }
+            tx.execute("INSERT OR REPLACE INTO message_meta VALUES(?1,?2,?3,?4,?5)",params![m.id,m.slot,m.created+i64::from(m.days)*86400,m.attachments,access.mode.web()])?;
             // Snapshot usernames only after consent, scope and deduplication checks.
             // Keep them until both the database row and any queued log file are gone.
             tx.execute("INSERT INTO message_names(id,author_name,bot_name) VALUES(?1,?2,?3)",
@@ -168,16 +187,24 @@ impl Db {
         }).await
     }
 
-    pub async fn edit(&self, guild: String, channel: String, id: String, content: String, edited: i64) -> Result<()> {
+    #[cfg(test)]
+    pub async fn edit(&self, guild:String, channel:String,id:String,content:String,edited:i64)->Result<()>{
+        self.edit_message(guild,channel,id,content,edited,None).await
+    }
+    pub async fn edit_message(&self, guild: String, channel: String, id: String, content: String, edited: i64,attachments:Option<u32>) -> Result<()> {
         let root=self.root.clone();
         let key=self.access.key.clone();
         self.run(move |c| {
             let tx=c.transaction()?;
-            let changed=tx.execute("UPDATE messages SET content=?4,edited=?5 WHERE guild=?1 AND channel=?2 AND id=?3 AND edited<=?5 AND content<>''",params![guild,channel,id,content,edited])?;
+            let changed=tx.execute("UPDATE messages SET content=?4,edited=?5 WHERE guild=?1 AND channel=?2 AND id=?3 AND edited<=?5 AND (content<>'' OR EXISTS(SELECT 1 FROM message_meta WHERE message_meta.id=messages.id AND web=1))",params![guild,channel,id,content,edited])?;
+            if let Some(count)=attachments{
+                tx.execute("UPDATE message_meta SET attachments=?1 WHERE id=?2 AND EXISTS(SELECT 1 FROM messages WHERE id=?2 AND guild=?3 AND channel=?4 AND edited<=?5)",params![count,id,guild,channel,edited])?;
+            }
             if logs::tracked(&tx,&id)? {
                 let mut rows=tx.prepare("SELECT id,guild,channel,author,content,created,edited,bot,'','',
                     COALESCE((SELECT author_name FROM message_names WHERE id=messages.id),''),
-                    COALESCE((SELECT bot_name FROM message_names WHERE id=messages.id),'')
+                    COALESCE((SELECT bot_name FROM message_names WHERE id=messages.id),''),
+                (SELECT attachments FROM message_meta WHERE id=messages.id)
                     FROM messages WHERE guild=?1 AND channel=?2 AND id=?3 AND edited<=?4")?;
                 let mut found=rows.query_map(params![guild,channel,id,edited],read_row)?;
                 if let Some(row)=found.next() {
@@ -222,6 +249,11 @@ impl Db {
             let cutoff = now() - i64::from(cfg.retention_days)*86400;
             tx.execute("DELETE FROM messages WHERE created<?1", [cutoff])?;
             tx.execute("DELETE FROM removed WHERE created<?1", [cutoff])?;
+            let stamp=now();
+            tx.execute("DELETE FROM messages WHERE id IN (SELECT id FROM message_meta WHERE expires<=?1)",[stamp])?;
+            for p in &cfg.profiles{
+                tx.execute("DELETE FROM messages WHERE created<?1 AND id IN (SELECT id FROM message_meta WHERE slot=?2)",params![stamp-i64::from(p.retention_days)*86400,p.slot])?;
+            }
             if !cfg.save_dms {
                 tx.execute("DELETE FROM consent WHERE guild='DM' AND active=1",[])?;
             }
@@ -266,17 +298,21 @@ impl Db {
                 COALESCE((SELECT name FROM server_names WHERE id=messages.guild),'Unknown server'),
                 COALESCE((SELECT name FROM channel_names WHERE id=messages.channel),'Unknown channel'),
                 COALESCE((SELECT author_name FROM message_names WHERE id=messages.id),''),
-                COALESCE((SELECT bot_name FROM message_names WHERE id=messages.id),'')
-                FROM messages WHERE content<>'' AND created>=?1 AND (?2='' OR instr(lower(content),lower(?2))>0)
+                COALESCE((SELECT bot_name FROM message_names WHERE id=messages.id),''),
+                (SELECT attachments FROM message_meta WHERE id=messages.id)
+                FROM messages WHERE (content<>'' OR EXISTS(SELECT 1 FROM message_meta WHERE id=messages.id AND web=1 AND attachments>0)) AND created>=?1 AND (?2='' OR instr(lower(content),lower(?2))>0)
                 AND (?3='' OR guild=?3) AND (?4='' OR channel=?4) AND (?5='' OR bot=?5)
-                AND (?8='' OR messages.id=?8) AND (?9='' OR author=?9)
+                AND (?8='' OR messages.id=?8) AND (?9='' OR instr(','||?9||',',','||author||',')>0)
+                AND length(content)>=?13 AND (?14 IS NULL OR length(content)<=?14)
+                AND (?15='' OR instr(content,?15)>0)
+                AND (?16='' OR EXISTS(SELECT 1 FROM message_meta WHERE id=messages.id AND (attachments>0)=(?16='yes')))
                 AND created>=?10 AND (?11=0 OR created<?11)
                 AND (?12='' OR instr(lower(COALESCE(
                     NULLIF((SELECT author_name FROM message_names WHERE id=messages.id),''),
                     (SELECT n.author_name FROM messages m JOIN message_names n ON n.id=m.id
                         WHERE m.author=messages.author AND m.created>=?1 AND n.author_name<>'' ORDER BY m.created DESC,m.id DESC LIMIT 1),'')),lower(?12))>0)
                 ORDER BY created DESC,id DESC LIMIT ?6 OFFSET ?7")?;
-            let rows = s.query_map(params![cutoff,f.q,f.guild,f.channel,f.bot,limit,f.offset,f.message,f.author,f.start,f.end,f.username], read_row)?;
+            let rows = s.query_map(params![cutoff,f.q,f.guild,f.channel,f.bot,limit,f.offset,f.message,f.author,f.start,f.end,f.username,f.min,f.max,f.exact,f.files], read_row)?;
             let mut rows = rows.collect::<rusqlite::Result<Vec<_>>>()?;
             crate::names::from_archive(c, &mut rows, cutoff)?;
             Ok(rows)
@@ -288,12 +324,12 @@ impl Db {
     }
 
     pub async fn count(&self, cutoff: i64) -> Result<u64> {
-        self.run(move |c| Ok(c.query_row("SELECT COUNT(*) FROM messages WHERE content<>'' AND created>=?1",[cutoff],|r| r.get(0))?)).await
+        self.run(move |c| Ok(c.query_row("SELECT COUNT(*) FROM messages WHERE (content<>'' OR EXISTS(SELECT 1 FROM message_meta WHERE id=messages.id AND web=1 AND attachments>0)) AND created>=?1",[cutoff],|r| r.get(0))?)).await
     }
 }
 
 fn read_row(r: &Row<'_>) -> rusqlite::Result<MessageRow> {
-    Ok(MessageRow { id:r.get(0)?,guild:r.get(1)?,channel:r.get(2)?,author:r.get(3)?,content:r.get(4)?,created:r.get(5)?,edited:r.get(6)?,bot:r.get(7)?,guild_name:r.get(8)?,channel_name:r.get(9)?,author_name:r.get(10)?,bot_name:r.get(11)? })
+    Ok(MessageRow { attachments:r.get(12)?,slot:0,days:0,id:r.get(0)?,guild:r.get(1)?,channel:r.get(2)?,author:r.get(3)?,content:r.get(4)?,created:r.get(5)?,edited:r.get(6)?,bot:r.get(7)?,guild_name:r.get(8)?,channel_name:r.get(9)?,author_name:r.get(10)?,bot_name:r.get(11)? })
 }
 
 #[cfg(test)]
@@ -310,8 +346,8 @@ mod tests {
         assert!(!data.windows(5).any(|w| w==b"hello"));
         String::from_utf8(crate::vault::open(db.access.key.as_ref().unwrap(),"31",&data).unwrap()).unwrap()
     }
-    fn cfg() -> Config { Config { auto_update:false,save_dms:false,archive_all_servers:false,retention_days:7,port:8787,channels:vec![Channel{guild:"1".into(),channel:"2".into()}] } }
-    fn message(id:&str,created:i64) -> MessageRow { MessageRow{id:id.into(),guild:"1".into(),channel:"2".into(),author:"3".into(),author_name:"delta".into(),bot_name:"Recorder".into(),content:"hello".into(),created,edited:created,bot:"4".into(),guild_name:"Server".into(),channel_name:"general".into()} }
+    fn cfg() -> Config { Config { profiles:vec![],backups:None,desktop_notifications:None,terminal_lock_minutes:60,low_disk_mb:512,auto_update:false,save_dms:false,archive_all_servers:false,retention_days:7,port:8787,channels:vec![Channel{guild:"1".into(),channel:"2".into()}] } }
+    fn message(id:&str,created:i64) -> MessageRow { MessageRow{slot:1,days:7,attachments:Some(0),id:id.into(),guild:"1".into(),channel:"2".into(),author:"3".into(),author_name:"delta".into(),bot_name:"Recorder".into(),content:"hello".into(),created,edited:created,bot:"4".into(),guild_name:"Server".into(),channel_name:"general".into()} }
     async fn consent(db:&Db,ts:i64,active:bool,id:&str) { db.consent("1".into(),"2".into(),"3".into(),id.into(),ts,active).await.unwrap(); }
     #[tokio::test]
     async fn opt_in_dedup_and_revoke() {
@@ -515,5 +551,27 @@ mod tests {
         assert_eq!(db.list(f.clone(),50,0).await.unwrap().len(),1);
         f.end=100;assert!(db.list(f.clone(),50,0).await.unwrap().is_empty());
         f.end=0;f.username="nickname".into();assert!(db.list(f,50,0).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn advanced_search_and_expiry()->Result<()>{
+        let db=Db::open(":memory:")?;
+        let mut rx=db.changes.subscribe();
+        let mut m=message("42",now()-2*86400);
+        m.attachments=Some(2);
+        m.content="Hello world".into();
+        m.days=1;
+        assert!(db.insert(m,0,true).await?);
+        assert!(rx.has_changed()?);
+        rx.borrow_and_update();
+        let mut f=Filter{exact:"Hello w".into(),author:"33,3".into(),min:11,max:Some(11),files:"yes".into(),..Default::default()};
+        assert_eq!(db.list(f.clone(),10,0).await?[0].attachments,Some(2));
+        f.author="33".into();assert!(db.list(f.clone(),10,0).await?.is_empty());
+        f.author.clear();f.files="no".into();assert!(db.list(f,10,0).await?.is_empty());
+        assert!(!rx.has_changed()?);
+        db.cleanup(cfg()).await?;
+        assert_eq!(db.count(0).await?,0);
+        assert!(rx.has_changed()?);
+        Ok(())
     }
 }

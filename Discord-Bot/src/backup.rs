@@ -189,11 +189,17 @@ pub struct Status {
     pub state: &'static str,
 }
 pub type Shared = std::sync::Arc<std::sync::Mutex<Status>>;
-pub fn schedule(db: Db, secrets: &crate::config::Secrets) -> Shared {
+pub fn schedule(db: Db, secrets: &crate::config::Secrets, enabled: Option<bool>) -> Shared {
     let status = Shared::default();
     status.lock().unwrap().state = "Disabled";
     let password = Zeroizing::new(env::var("BACKUP_PASSWORD").unwrap_or_default());
+    if enabled == Some(false) {
+        return status;
+    }
     if password.is_empty() {
+        if enabled == Some(true) {
+            status.lock().unwrap().state = "Missing backup password";
+        }
         return status;
     }
     let number = |k, default| {
@@ -249,11 +255,15 @@ pub fn schedule(db: Db, secrets: &crate::config::Secrets) -> Shared {
             match result {
                 Ok(last) => {
                     let mut s = shared.lock().unwrap();
+                    if s.last != last && last.is_some_and(|t| now() - t < 3) {
+                        crate::history::event("Backup saved", "", "");
+                    }
                     s.last = last;
                     s.state = "Scheduled";
                 }
                 Err(_) => {
                     shared.lock().unwrap().state = "Failed · retry in one minute";
+                    crate::history::event("Backup failed", "", "");
                     eprintln!("Backup failed. Check disk space and file permissions.");
                 }
             }

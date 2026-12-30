@@ -27,7 +27,7 @@ $built = Join-Path $PSScriptRoot '..\Discord-Bot\target\release\discord_client.e
 if ((Get-FileHash $installed).Hash -ne (Get-FileHash $built).Hash) {
     throw 'Installed bot differs from the release build'
 }
-if ((& $installed --version) -ne '2.3.2') { throw 'Unexpected version' }
+if ((& $installed --version) -ne '2.4.0') { throw 'Unexpected version' }
 # Start with the blank template. The bot must stop before any login attempt.
 $errLog = Join-Path $env:RUNNER_TEMP 'startup.log'
 $choice = Join-Path $env:RUNNER_TEMP 'menu.txt'

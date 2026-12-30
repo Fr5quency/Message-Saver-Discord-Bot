@@ -1,0 +1,10 @@
+{
+  "id": "/", "name": "Message Saver", "short_name": "Message Saver",
+  "description": "Private local message archive and bot dashboard",
+  "start_url": "/", "scope": "/", "display": "standalone",
+  "theme_color": "#161827", "background_color": "#0c0e18",
+  "icons": [
+    {"src":"/icon192.png","sizes":"192x192","type":"image/png"},
+    {"src":"/icon512.png","sizes":"512x512","type":"image/png"}
+  ]
+}

@@ -2,7 +2,10 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Message Saver · 2.3.2V</title>
+<title>Message Saver · 2.4.0V</title>
+<meta name="theme-color" content="#161827">
+<link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icon192.png"><link rel="apple-touch-icon" href="/icon192.png">
+<script src="/language.js" defer></script><script src="/tools.js" defer></script>
 <link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script>
 </head>
 <body>
@@ -11,7 +14,8 @@
 <rect width="40" height="40" rx="12" fill="#b8a0ff"/>
 <path d="M9 11h22v14H19l-7 5v-5H9z" fill="#19152d"/><path stroke="#c0afff" stroke-width="2" d="M14 16h12M14 20h8"/>
 </svg>
-<h1>Message Saver</h1><span class="version">2.3.2V</span>
+<h1>Message Saver</h1><span class="version">2.4.0V</span>
+<div class="actions navtools"><button id="install" hidden>Install app</button><button id="language" lang="ar">العربية</button></div>
 <button id="logout" hidden>Lock dashboard</button>
 </div></header>
 <main class="wrap">
@@ -30,7 +34,8 @@
 <button id="ignoreUpdate">Ignore</button>
 <button class="primary" id="installUpdate">Update</button>
 </div></section>
-<div class="bar title"><h2>Overview</h2><span class="live">5s refresh</span></div>
+<div class="bar title"><h2>Overview</h2><span class="live" id="liveStatus">Connecting</span></div>
+<p id="diskWarning" role="alert" hidden>Low disk space. Review storage in Activity.</p>
 <section class="metrics">
 <article><p>Stored messages</p><strong id="count">—</strong></article>
 <article><p>Bot slots</p><strong id="botCount">—</strong></article>
@@ -39,8 +44,10 @@
 </section>
 <nav class="tabs" aria-label="Dashboard">
 <button data-view="archive" aria-pressed="true">Archive</button>
+<button data-view="explorer" aria-pressed="false">Explore</button>
 <button data-view="connections" aria-pressed="false">Bots</button>
 <button data-view="activity" aria-pressed="false">Activity</button>
+<button data-view="center" aria-pressed="false">Notifications</button>
 <button data-view="settings" aria-pressed="false">Settings</button>
 </nav>
 <div id="archive" class="view">
@@ -52,22 +59,38 @@
 <label>Channel ID<input id="channel" inputmode="numeric" placeholder="All channels"></label>
 <label>First bot ID<input id="bot" inputmode="numeric" placeholder="All bots"></label>
 <label>Author username<input id="username" placeholder="Username contains…" maxlength="128"></label>
-<label>Author ID<input id="authorId" inputmode="numeric" placeholder="All authors"></label>
+<label>Author IDs<input id="authorId" placeholder="Comma-separated IDs"></label>
 <label>Message ID<input id="message" inputmode="numeric" placeholder="Exact ID"></label>
 <div class="dates"><label>From · UTC<input id="start" type="date"></label><label>Through · UTC<input id="end" type="date"></label></div>
 <div class="actions"><button class="primary">Search</button><button type="button" id="clearFilters">Clear</button></div>
-</div></form>
+</div>
+<details id="advanced"><summary>Advanced search</summary>
+<div class="options">
+<label>Exact phrase<input id="exact" maxlength="256" placeholder="Case-sensitive phrase"></label>
+<label>Attachments<select id="files"><option value="">Any</option><option value="yes">With attachments</option><option value="no">Without attachments</option></select></label>
+<label>Min characters<input type="number" min="0" id="min"></label>
+<label>Max characters<input type="number" min="0" id="max"></label>
+</div><p class="hint">Attachment filters cover messages recorded since 2.4V. Only counts are stored.</p></details></form>
 <p id="feedStatus" class="hint" role="status"></p><p class="hint">Older messages may show the last known or current Discord username. Exports use the last search and include up to 10,000 matches. Keep downloaded copies private.</p>
 <div class="scroll" id="stream"><table class="archive"><thead><tr><th>Time · UTC</th><th>Server / channel</th><th>Author</th><th>Message</th><th>Recording bot</th></tr></thead><tbody id="messages"></tbody></table></div>
 <div class="actions pages"><button id="prev">← Previous</button><span id="page">Page 1</span><button id="next">Next →</button></div></section>
 <section class="panel privacy"><div><h2>Privacy controls</h2><p>Remove an author’s stored messages and stop automatic saving. They can opt back in per channel. Exports and backup copies remain separate.</p></div>
 <form id="purgeForm" class="actions"><label>Discord author ID<input id="author" inputmode="numeric" required></label><button class="danger">Purge and revoke</button></form></section>
 </div>
+<div id="explorer" class="view" hidden>
+<section class="panel"><div class="bar"><h2>Server explorer</h2><div class="actions"><button id="refreshTree">Refresh</button></div></div>
+<p class="hint">Choose a channel to view its messages. Counts reflect the retained dashboard archive.</p>
+<div id="tree" class="listing"></div></section></div>
+<div id="center" class="view" hidden>
+<section class="panel"><div class="bar"><h2>Notification center</h2><div class="actions"><select id="eventType" aria-label="Event filter"><option value="all">All events</option><option value="updates">Update history</option><option value="backups">Backups</option><option value="bots">Bots and errors</option></select>
+<button id="refreshEvents">Refresh</button></div></div><div id="events" class="listing"></div></section></div>
 <div id="connections" class="view" hidden>
 <section class="panel"><div class="bar"><h2>Bot connections</h2><span class="live">Per session</span></div>
 <p class="hint">Latency uses the last gateway heartbeat. Permission checks use cached channels and may take a minute. Stopped bots stay off until started or the app reopens.</p>
 <div class="scroll"><table class="fleet"><thead><tr><th>Bot</th><th>Status / uptime</th><th>Latency</th><th>Saved</th><th>Reconnects</th><th>Errors / diagnostics</th><th>Controls</th></tr></thead><tbody id="bots"></tbody></table></div>
-<p id="controlNote" role="status"></p></section></div>
+<p id="controlNote" role="status"></p></section>
+<section class="panel"><div class="bar"><h2>System diagnostics</h2><div class="actions"><button id="diagnose">Run checks</button></div></div>
+<p class="hint">Check the database, configuration, disk space and cached Discord permissions.</p><div id="checks" class="listing" role="status"></div></section></div>
 <div id="activity" class="view" hidden>
 <section class="panel"><div class="bar"><h2>Message activity</h2>
 <div class="actions"><select aria-label="Group activity by" id="group">
@@ -78,7 +101,7 @@
 <section class="panel"><h2>Storage</h2>
 <div id="storage" class="storage"></div>
 <p class="hint">Capacity uses free space and the current average database and log size per message. Future backups and other files will also use space.</p>
-<h3>Encrypted backups</h3><p id="backupState"></p>
+<h3>Storage by server</h3><p class="hint">Message text bytes and encrypted files. Database overhead and backups are separate.</p><div id="serverSizes" class="listing"></div><h3>Encrypted backups</h3><p id="backupState"></p>
 <p class="hint">Set BACKUP_PASSWORD, BACKUP_INTERVAL_HOURS and BACKUP_KEEP in .env, then restart. Keep the password and original .env separately. Backups in data/backups may retain deleted messages until rotated.</p>
 </section></div>
 <div id="settings" class="view" hidden>
@@ -91,15 +114,35 @@
 <button id="alerts">Enable browser alerts</button><p id="alertNote" role="status"></p></section>
 <section class="panel"><h2>Software updates</h2>
 <p class="hint" id="versions"></p>
-<div class="actions"><button class="primary" id="check">Check for updates</button><button class="danger" id="rollback">Roll back to 2.3.1V</button></div>
+<div class="actions"><button class="primary" id="check">Check for updates</button><button class="danger" id="rollback">Roll back to 2.3.2V</button></div>
 <p id="checkNote" class="hint" role="status"></p>
+<button id="historyBtn">Update history</button>
 <details><summary>Latest changelog</summary><pre id="notes"></pre></details></section>
 </div>
 <section class="panel"><div class="bar"><h2>Configuration</h2><div class="actions"><button id="reloadConfig">Reload file</button><button class="primary" id="saveConfig" disabled>Save config.toml</button></div></div>
 <p class="hint">Changes apply at restart. A shorter retention period or narrower channel list can permanently remove messages. Enabling all servers changes who is recorded. Obtain permission and notify members first.</p>
-<textarea spellcheck="false" id="config" aria-label="config.toml" rows="17" autocomplete="off"></textarea>
+<form id="visual" hidden>
+<div class="options">
+<label>Retention days<input id="retention_days" type="number" min="1" max="30" required></label>
+<label>Dashboard port<input id="port" type="number" min="1024" max="65535" required></label>
+<label>Terminal lock in minutes<input id="terminal_lock_minutes" type="number" min="1" max="60" required></label>
+<label>Low disk warning in MiB<input id="low_disk_mb" type="number" min="1" max="1048576" required></label>
+<label>Automatic backups<select id="backups"><option value="">Use .env</option><option value="true">On</option><option value="false">Off</option></select></label>
+<label>Desktop notifications<select id="desktop_notifications"><option value="">Use .env</option><option value="true">On</option><option value="false">Off</option></select></label>
+<label class="check"><input id="auto-update" type="checkbox">Auto-update</label>
+<label class="check"><input id="save_dms" type="checkbox">Allow DM opt-in</label>
+<label class="check"><input id="archive_all_servers" type="checkbox">Archive all servers</label>
+</div>
+<label>Selected channels<textarea id="channelList" rows="3" dir="ltr" placeholder="Server ID, channel ID"></textarea></label>
+<p class="hint">One pair per line. An empty list with all servers off removes server messages at restart. Backups require BACKUP_PASSWORD in .env.</p>
+<div class="bar"><h3>Bot profiles</h3><div class="actions"><button id="addProfile" type="button">Add profile</button></div></div>
+<p class="hint">Slots follow token order. Profiles can narrow the global limits. Leave channel IDs blank to inherit the global scope.</p>
+<div id="profiles"></div>
+</form>
+<details id="raw"><summary>Advanced TOML editor</summary>
+<textarea dir="ltr" spellcheck="false" id="config" aria-label="config.toml" rows="17" autocomplete="off"></textarea></details>
 <p id="configNote" role="status"></p>
 </section></div>
 </div>
-<footer>Message Saver &nbsp; / &nbsp; 2.3.2V &nbsp; · &nbsp; Local dashboard</footer>
+<footer>Message Saver &nbsp; / &nbsp; 2.4.0V &nbsp; · &nbsp; Local dashboard</footer>
 </main></body></html>
