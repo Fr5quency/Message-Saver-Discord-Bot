@@ -14,12 +14,58 @@ pub struct Channel {
 pub struct Config {
     pub retention_days: u32,
     pub port: u16,
+    #[serde(
+        default,
+        rename = "auto-update",
+        deserialize_with = "parse_auto_update"
+    )]
+    pub auto_update: bool,
     #[serde(default)]
     pub archive_all_servers: bool,
     #[serde(default)]
     pub save_dms: bool,
     #[serde(default)]
     pub channels: Vec<Channel>,
+}
+
+fn parse_auto_update<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Setting {
+        Flag(bool),
+        Word(String),
+    }
+    match Setting::deserialize(d)? {
+        Setting::Flag(value) => Ok(value),
+        Setting::Word(word) if word.eq_ignore_ascii_case("on") => Ok(true),
+        Setting::Word(word) if word.eq_ignore_ascii_case("off") => Ok(false),
+        _ => Err(serde::de::Error::custom("auto-update must be On or Off")),
+    }
+}
+
+// TOML requires quotes around words. Accept the shorthand auto-update=On
+// only for this top-level key, leaving comments and all other values intact.
+pub fn normalized_toml(text: &str) -> String {
+    let mut result = String::with_capacity(text.len());
+    let mut root = true;
+    for line in text.split_inclusive('\n') {
+        if line.trim_start().starts_with('[') {
+            root = false;
+        }
+        if root {
+            if let Some((key, rhs)) = line.split_once('=') {
+                let word = rhs.split('#').next().unwrap_or_default().trim();
+                if key.trim() == "auto-update"
+                    && (word.eq_ignore_ascii_case("on") || word.eq_ignore_ascii_case("off"))
+                {
+                    result.push_str(&line.replacen(word, &format!("\"{word}\""), 1));
+                    continue;
+                }
+            }
+        }
+        result.push_str(line);
+    }
+    result
 }
 
 pub struct Secrets {
@@ -41,24 +87,41 @@ pub fn load_env() -> Result<()> {
 }
 
 impl Config {
-    pub fn settings() -> Result<Self> {
-        let cfg: Self = toml::from_str(&fs::read_to_string("config.toml")
-            .context("Copy config.example.toml to config.toml first")?)?;
+    pub fn parse(text: &str) -> Result<Self> {
+        let cfg: Self = toml::from_str(&normalized_toml(text))?;
         cfg.validate()?;
         Ok(cfg)
     }
 
+    pub fn settings() -> Result<Self> {
+        Self::parse(
+            &fs::read_to_string("config.toml")
+                .context("Copy config.example.toml to config.toml first")?,
+        )
+    }
+
     pub fn load() -> Result<(Self, Secrets)> {
-        let cfg=Self::settings()?;
+        let cfg = Self::settings()?;
         let raw = env::var("DISCORD_BOT_TOKENS").context("Set DISCORD_BOT_TOKENS")?;
-        let tokens: Vec<_> = raw.split(',').map(str::trim).filter(|s| !s.is_empty())
-            .map(str::to_owned).collect();
+        let tokens: Vec<_> = raw
+            .split(',')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+            .collect();
         if tokens.is_empty() || tokens.iter().collect::<HashSet<_>>().len() != tokens.len() {
             bail!("Supply one or more distinct official bot tokens");
         }
         let dashboard = env::var("DASHBOARD_TOKEN").unwrap_or_default();
         let terminal = env::var("TERMINAL_TOKEN").unwrap_or_default();
-        Ok((cfg, Secrets { tokens, dashboard, terminal }))
+        Ok((
+            cfg,
+            Secrets {
+                tokens,
+                dashboard,
+                terminal,
+            },
+        ))
     }
 
     pub fn validate(&self) -> Result<()> {
@@ -75,18 +138,28 @@ impl Config {
     }
 
     pub fn allowed(&self, guild: &str, channel: &str) -> bool {
-        if guild == "DM" { return self.save_dms; }
-        self.archive_all_servers || self.channels.iter().any(|c| c.guild == guild && c.channel == channel)
+        if guild == "DM" {
+            return self.save_dms;
+        }
+        self.archive_all_servers
+            || self
+                .channels
+                .iter()
+                .any(|c| c.guild == guild && c.channel == channel)
     }
 }
 
-pub fn valid_secret(s:&str)->bool {
-    (32..=128).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_alphanumeric() || b==b'-' || b==b'_')
+pub fn valid_secret(s: &str) -> bool {
+    (32..=128).contains(&s.len())
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 impl Secrets {
     pub fn check(&self, mode: crate::access::Mode) -> Result<()> {
         if mode.web() && (!valid_secret(&self.dashboard) || self.tokens.contains(&self.dashboard)) {
-            bail!("Set a separate DASHBOARD_TOKEN in .env with 32–128 letters, digits, '-' or '_'.");
+            bail!(
+                "Set a separate DASHBOARD_TOKEN in .env with 32–128 letters, digits, '-' or '_'."
+            );
         }
         Ok(())
     }
@@ -97,18 +170,56 @@ mod tests {
     use super::*;
 
     #[test]
+    fn auto_update_is_opt_in() {
+        let base = "port=8787\nretention_days=7\n";
+        let parse = |setting: &str| Config::parse(&format!("{base}{setting}"));
+        assert!(
+            !Config::parse(include_str!("../config.example.toml"))
+                .unwrap()
+                .auto_update
+        );
+        for off in [
+            "",
+            "# auto-update=On",
+            "auto-update=Off",
+            "auto-update = false",
+            "auto-update='Off'",
+        ] {
+            assert!(!parse(off).unwrap().auto_update);
+        }
+        for on in [
+            "auto-update=On",
+            "  auto-update = On # enable\r\n",
+            "auto-update = true",
+            "auto-update = \"On\"",
+        ] {
+            assert!(parse(on).unwrap().auto_update);
+        }
+        for bad in [
+            "auto-update=maybe",
+            "auto-update='yes'",
+            "auto-update=1",
+            "auto-update=Off\nauto-update=On",
+            "[[channels]]\nguild='1'\nchannel='2'\nauto-update=On",
+        ] {
+            assert!(parse(bad).is_err());
+        }
+    }
+
+    #[test]
     fn existing_settings_and_all_servers() {
         let old = "port = 8787\nretention_days = 7\n[[channels]]\nguild = '1'\nchannel = '2'";
         let cfg: Config = toml::from_str(old).unwrap();
         assert!(!cfg.archive_all_servers);
-        assert!(cfg.allowed("1","2"));
-        assert!(!cfg.allowed("9","2"));
+        assert!(cfg.allowed("1", "2"));
+        assert!(!cfg.allowed("9", "2"));
         let template: Config = toml::from_str(include_str!("../config.example.toml")).unwrap();
-        assert!(!template.allowed("1","2"));
-        let all: Config = toml::from_str("archive_all_servers = true\nport = 8787\nretention_days = 7").unwrap();
+        assert!(!template.allowed("1", "2"));
+        let all: Config =
+            toml::from_str("archive_all_servers = true\nport = 8787\nretention_days = 7").unwrap();
         all.validate().unwrap();
         assert!(all.channels.is_empty());
-        assert!(all.allowed("1","2") && all.allowed("3","4"));
+        assert!(all.allowed("1", "2") && all.allowed("3", "4"));
         assert!(toml::from_str::<Config>(&format!("{old}\narchive_all_servers = true")).is_err());
     }
 }

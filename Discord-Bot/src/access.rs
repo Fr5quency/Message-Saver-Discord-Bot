@@ -18,7 +18,7 @@ pub enum Mode {
 impl Mode {
     pub fn choose() -> Result<Self> {
         loop {
-            println!("\nMessage Saver 2.3V\n  1  Terminal + Logs folder\n  2  Website only\n  3  Both\n  4  Open protected logs");
+            println!("\nMessage Saver 2.3.1V\n  1  Terminal + Logs folder\n  2  Website only\n  3  Both\n  4  Open protected logs");
             print!("Choose 1, 2, 3 or 4: ");
             io::stdout().flush()?;
             let mut choice = String::new();

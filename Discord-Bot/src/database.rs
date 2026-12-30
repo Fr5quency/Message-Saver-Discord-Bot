@@ -310,7 +310,7 @@ mod tests {
         assert!(!data.windows(5).any(|w| w==b"hello"));
         String::from_utf8(crate::vault::open(db.access.key.as_ref().unwrap(),"31",&data).unwrap()).unwrap()
     }
-    fn cfg() -> Config { Config { save_dms:false,archive_all_servers:false,retention_days:7,port:8787,channels:vec![Channel{guild:"1".into(),channel:"2".into()}] } }
+    fn cfg() -> Config { Config { auto_update:false,save_dms:false,archive_all_servers:false,retention_days:7,port:8787,channels:vec![Channel{guild:"1".into(),channel:"2".into()}] } }
     fn message(id:&str,created:i64) -> MessageRow { MessageRow{id:id.into(),guild:"1".into(),channel:"2".into(),author:"3".into(),author_name:"delta".into(),bot_name:"Recorder".into(),content:"hello".into(),created,edited:created,bot:"4".into(),guild_name:"Server".into(),channel_name:"general".into()} }
     async fn consent(db:&Db,ts:i64,active:bool,id:&str) { db.consent("1".into(),"2".into(),"3".into(),id.into(),ts,active).await.unwrap(); }
     #[tokio::test]

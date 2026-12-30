@@ -57,7 +57,7 @@ async fn main() -> Result<()> {
     if std::env::args().nth(1).as_deref() == Some("--rollback") {
         return update::rollback().await;
     }
-    let updates = update::Updates::default();
+    let updates = update::Updates::new(cfg.auto_update);
     secrets.check(mode)?;
     let mut access = access::Access::new(mode);
     if mode.files() {

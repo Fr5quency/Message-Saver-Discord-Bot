@@ -273,7 +273,7 @@ fn read_settings(path: &std::path::Path) -> Result<String> {
         "Expected regular config.toml"
     );
     let text = std::fs::read_to_string(path)?;
-    let _: Config = toml::from_str(&text)?;
+    let _: Config = toml::from_str(&crate::config::normalized_toml(&text))?;
     Ok(text)
 }
 fn write_settings(path: &std::path::Path, e: Edit) -> Result<()> {
@@ -282,8 +282,7 @@ fn write_settings(path: &std::path::Path, e: Edit) -> Result<()> {
         e.confirmed && e.text.len() <= 256 * 1024,
         "Confirm settings"
     );
-    let config: Config = toml::from_str(&e.text)?;
-    config.validate()?;
+    Config::parse(&e.text)?;
     let mut file = tempfile::NamedTempFile::new_in(path.parent().unwrap())?;
     file.write_all(e.text.as_bytes())?;
     file.as_file().sync_all()?;
@@ -466,7 +465,7 @@ mod tests {
         };
         assert!(write_settings(&p, edit("port=1\nretention_days=0")).is_err());
         assert_eq!(read_settings(&p).unwrap(), old);
-        let new = "port=9999\nretention_days=1";
+        let new = "port=9999\nretention_days=1\nauto-update=On";
         write_settings(&p, edit(new)).unwrap();
         assert!(write_settings(&p, edit(old)).is_err());
         assert_eq!(read_settings(&p).unwrap(), new);

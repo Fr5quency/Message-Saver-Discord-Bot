@@ -57,7 +57,7 @@ with sync_playwright() as pw:
         page.set_default_timeout(10000)
         errors = []
         state='Connected'
-        release=dict(current='2.3.0',installed=True,details=dict(latest='2.4V',notes='<b>sample changelog</b>'))
+        release=dict(current='2.3.1',automatic=(w==390),installed=True,details=dict(latest='2.4V',notes='<b>sample changelog</b>'))
         saved='retention_days=7\nport=8787'
         checked=False
         rev=0
@@ -149,6 +149,7 @@ with sync_playwright() as pw:
         assert 'retention_days=4' in saved
         L('#check').click()
         expect(L('#versions')).to_contain_text('2.4V')
+        expect(L('#versions')).to_contain_text('Auto-update On' if w==390 else 'Auto-update Off')
         expect(L('#notes b')).to_have_count(0)
         for theme in ['light','black','dark']:
             L('#theme').select_option(theme)

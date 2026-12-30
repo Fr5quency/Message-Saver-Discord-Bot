@@ -19,12 +19,15 @@ if (!(Select-String -Path (Join-Path $dest 'config.toml') -Pattern '^archive_all
 if (!(Select-String -Path (Join-Path $dest 'config.toml') -Pattern '^save_dms = false$')) {
     throw 'DM saving must default to off'
 }
+if (!(Select-String -Path (Join-Path $dest 'config.toml') -Pattern '^auto-update = "Off"$')) {
+    throw 'Auto-update must be off on a fresh install'
+}
 $installed = Join-Path $dest 'discord_client.exe'
 $built = Join-Path $PSScriptRoot '..\Discord-Bot\target\release\discord_client.exe'
 if ((Get-FileHash $installed).Hash -ne (Get-FileHash $built).Hash) {
     throw 'Installed bot differs from the release build'
 }
-if ((& $installed --version) -ne '2.3.0') { throw 'Unexpected version' }
+if ((& $installed --version) -ne '2.3.1') { throw 'Unexpected version' }
 # Start with the blank template. The bot must stop before any login attempt.
 $errLog = Join-Path $env:RUNNER_TEMP 'startup.log'
 $choice = Join-Path $env:RUNNER_TEMP 'menu.txt'

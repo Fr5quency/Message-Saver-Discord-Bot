@@ -1,4 +1,4 @@
-// Only signed-in dashboard requests or the local terminal can accept an offer.
+// An explicit config opt-in, signed-in dashboard or local terminal can accept an offer.
 // The client supplies a decision and version, never a download URL or a path.
 mod install;
 use crate::access::Access;
@@ -117,22 +117,22 @@ async fn prepare(client: &Client, offer: &Offer) -> Result<Prepared> {
     tokio::task::spawn_blocking(move || Prepared::stage(&version, &bytes)).await?
 }
 
-// Recovery target for 2.3. Only these two already published, verified
+// Recovery target for 2.3.1. Only these two already published, verified
 // installers are accepted. No URLs, hashes or paths are supplied by the UI.
-const PREVIOUS: &str = "2.2.4";
+const PREVIOUS: &str = "2.3.0";
 fn previous() -> Offer {
     #[cfg(windows)]
     let (size, hash) = (
-        6443370,
-        "c04a4d78cf6fec8ee587c30979f153700f8459b120d78c6f02e0d40d8d5af88a",
+        6581261,
+        "930d303ae77e099734ea41d46bf009e8bf837c5c8f63af1e9724678fc67a7fef",
     );
     #[cfg(not(windows))]
     let (size, hash) = (
-        3256,
-        "e5dc5382e77841d014a653b461bdee2dc7cf61abdb503ff2c2b81b6f04676592",
+        3246,
+        "3368038a22dcbe0a55084c0a88c7c0bb6da9cefed692c56d52c838e8dadb9a19",
     );
     Offer {
-        tag: format!("MessageSaver{PREVIOUS}V"),
+        tag: "MessageSaver2.3V".into(),
         version: PREVIOUS.into(),
         size,
         hash: hash.into(),
@@ -140,10 +140,10 @@ fn previous() -> Offer {
 }
 pub async fn rollback() -> Result<()> {
     ensure!(Prepared::installed(), "Run from the installation folder");
-    println!("Reinstalling 2.2.4V. Existing settings and archives will stay in place.");
+    println!("Reinstalling 2.3V. Only the unsupported auto-update option will be removed.");
     let client = Client::builder()
         .https_only(true)
-        .user_agent("MessageSaver/2.3")
+        .user_agent(concat!("MessageSaver/", env!("CARGO_PKG_VERSION")))
         .build()?;
     prepare(&client, &previous()).await?.apply()?;
     println!("Reopen Message Saver to resume.");
@@ -167,14 +167,21 @@ pub struct Notice {
 }
 #[derive(Default, Clone)]
 pub struct Updates {
+    automatic: bool,
     notice: Arc<Mutex<Notice>>,
     changed: Arc<Notify>,
     manual: Arc<Notify>,
     info: Arc<Mutex<ReleaseInfo>>,
 }
 impl Updates {
+    pub fn new(automatic: bool) -> Self {
+        Self {
+            automatic,
+            ..Default::default()
+        }
+    }
     pub fn info(&self) -> serde_json::Value {
-        serde_json::json!({"current":CURRENT,"previous":PREVIOUS,"installed":Prepared::installed(),"details":self.info.lock().unwrap().clone()})
+        serde_json::json!({"automatic":self.automatic,"current":CURRENT,"previous":PREVIOUS,"installed":Prepared::installed(),"details":self.info.lock().unwrap().clone()})
     }
     pub fn check(&self) -> bool {
         let mut info = self.info.lock().unwrap();
@@ -254,21 +261,26 @@ impl Updates {
         else {
             return std::future::pending().await;
         };
-        self.watch_with(access, &client, CHECK_PERIOD, || async {
-            let url = format!("https://api.github.com/repos/{REPO}/releases/latest");
-            let body = get(&client, url, 2 * 1024 * 1024, 15).await.ok();
-            self.record(body.as_deref());
-            parse_release(&body?)
-        })
+        self.watch_with(
+            access,
+            CHECK_PERIOD,
+            || async {
+                let url = format!("https://api.github.com/repos/{REPO}/releases/latest");
+                let body = get(&client, url, 2 * 1024 * 1024, 15).await.ok();
+                self.record(body.as_deref());
+                parse_release(&body?)
+            },
+            async |next| prepare(&client, next).await,
+        )
         .await
     }
 
     async fn watch_with<F: std::future::Future<Output = Option<Offer>>>(
         &self,
         access: Access,
-        client: &Client,
         period: Duration,
         mut poll: impl FnMut() -> F,
+        stage: impl AsyncFn(&Offer) -> Result<Prepared>,
     ) -> Prepared {
         let mut timer = tokio::time::interval(period);
         timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -282,8 +294,13 @@ impl Updates {
                     // publish under one lock so an accepted update is never lost.
                     let mut status=self.notice.lock().unwrap();
                     if status.state=="preparing" || status.version==next.version {continue}
-                    *status=Notice {version:next.version.clone(),state:"available"};
-                    if access.mode.files() && !access.unlocked() {
+                    // Never expose an actionable prompt before automatic staging.
+                    // A failed download stays available for manual retry, once per version.
+                    let state=if self.automatic {"preparing"}else{"available"};
+                    *status=Notice {version:next.version.clone(),state};
+                    if self.automatic {
+                        self.changed.notify_one();
+                    } else if access.mode.files() && !access.unlocked() {
                         println!("Message Saver {}V available. Unlock the terminal for update options.",next.version);
                     }
                     offer=Some(next);
@@ -295,7 +312,7 @@ impl Updates {
                         let Some(next)=&offer else {continue};next
                     };
                     if access.mode.files() { println!("Preparing the verified update. Saving continues during download and setup."); }
-                    match prepare(client,next).await {
+                    match stage(next).await {
                         Ok(staged)=>{
                             self.set(&next.version,"installing");
                             return staged
@@ -351,12 +368,10 @@ mod tests {
     async fn new_release_during_session_and_ignore_until_next_version() {
         assert_eq!(CHECK_PERIOD, Duration::from_secs(180));
         let updates = Updates::default();
-        let client = Client::new();
         let mut polls = 0;
         let done = Notify::new();
         let watch = updates.watch_with(
             Access::new(crate::access::Mode::Website),
-            &client,
             Duration::from_millis(10),
             || {
                 polls += 1;
@@ -386,11 +401,49 @@ mod tests {
                 }
                 std::future::ready(parse_release(release.to_string().as_bytes()))
             },
+            async |_| panic!("manual mode must wait for approval"),
         );
         tokio::select! {
             _=watch => panic!("unexpected install"),
             _=tokio::time::sleep(Duration::from_secs(5)) => panic!("stopped polling"),
             _=done.notified()=>{},
+        }
+    }
+
+    #[tokio::test]
+    async fn automatic_update_skips_prompt_and_waits_after_failure() {
+        let updates = Updates::new(true);
+        let attempts = std::cell::Cell::new(0);
+        let mut polls = 0;
+        let done = Notify::new();
+        let watch = updates.watch_with(
+            Access::new(crate::access::Mode::Website),
+            Duration::from_millis(10),
+            || {
+                polls += 1;
+                if polls == 1 {
+                    return std::future::ready(None);
+                }
+                if polls == 5 {
+                    assert_eq!(updates.status().state, "failed");
+                    assert_eq!(attempts.get(), 1);
+                    assert!(updates.decide("20.10.0", "ignore"));
+                    done.notify_one();
+                }
+                std::future::ready(parse_release(sample().to_string().as_bytes()))
+            },
+            async |offer| {
+                assert_eq!(updates.status().state, "preparing");
+                assert!(updates.status().offered().is_none());
+                assert_eq!(offer.version, "20.10.0");
+                attempts.set(attempts.get() + 1);
+                anyhow::bail!("test download failed")
+            },
+        );
+        tokio::select! {
+            _=watch=>panic!("unexpected installation"),
+            _=done.notified()=>{},
+            _=tokio::time::sleep(Duration::from_secs(5))=>panic!("stopped polling"),
         }
     }
 

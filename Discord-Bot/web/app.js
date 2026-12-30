@@ -20,8 +20,8 @@ function showUpdate(update) {
   preparing = state === 'preparing' || state === 'installing';
   if (!visible) return;
   $('updateActions').hidden = preparing;
-  $('installUpdate').textContent=version==='2.2.4'?'Retry rollback':'Update';
-  $('updateTitle').textContent = version==='2.2.4' && !preparing ? 'Recovery failed · retry 2.2.4V' : preparing ? 'Preparing Message Saver ' + version + 'V' : 'Message Saver ' + version + 'V is available';
+  $('installUpdate').textContent=version==='2.3.0'?'Retry rollback':'Update';
+  $('updateTitle').textContent = version==='2.3.0' && !preparing ? 'Recovery failed · retry 2.3V' : preparing ? 'Preparing Message Saver ' + version + 'V' : 'Message Saver ' + version + 'V is available';
   $('updateDetail').textContent = preparing
     ? 'The bot will finish saving and close when the update is ready. Start Message Saver again after installation.'
     : state === 'failed'
@@ -224,7 +224,7 @@ function botRow(b,time){
 function displayVersions(r){
   if(!r)return;
   const d=r.details;
-  $('versions').textContent='Installed '+r.current+' · Latest '+(d.latest||'—');
+  $('versions').textContent='Installed '+r.current+' · Latest '+(d.latest||'—')+' · Auto-update '+(r.automatic?'On':'Off');
   $('notes').textContent=d.notes||'No changelog available.';
   $('checkNote').textContent=!r.installed?'Run the installed app to update.':d.checking?'Checking GitHub…':d.failed?'Check failed. Automatic checks will retry.':'Last checked '+when(d.checked);
   $('check').disabled=!r.installed||d.checking||preparing;
@@ -236,8 +236,8 @@ $('check').onclick=async()=>{
   catch(e){$('check').disabled=false;report(e);}
 };
 $('rollback').onclick=async()=>{
-  if(!confirm('Reinstall 2.2.4V and close all bots? Keep a private backup first. Your current settings, archive and logs will stay in place. Scheduled backups will stop.'))return;
-  try{const g=generation;const result=await (await postJSON('/api/update',{action:'rollback',version:'2.2.4'})).json();if(g===generation)showUpdate(result);}
+  if(!confirm('Reinstall 2.3V and close all bots? Keep a private backup first. Your current settings, archive and logs will stay in place. The auto-update option will be removed.'))return;
+  try{const g=generation;const result=await (await postJSON('/api/update',{action:'rollback',version:'2.3.0'})).json();if(g===generation)showUpdate(result);}
   catch(e){report(e);}
 };
 async function loadConfig(){

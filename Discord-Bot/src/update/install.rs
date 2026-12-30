@@ -31,15 +31,19 @@ fn fill_missing(old: &mut Table, default: &Table) {
     }
 }
 
-fn merge_toml(old: &str, template: &str) -> Result<String> {
+fn merge_toml(old: &str, template: &str, rollback: bool) -> Result<String> {
     // Edit the existing document to retain comments, channel arrays and quoting.
-    let mut doc = old
+    let mut doc = crate::config::normalized_toml(old)
         .parse::<DocumentMut>()
         .map_err(|_| anyhow::anyhow!("Invalid existing TOML"))?;
     let defaults = template
         .parse::<DocumentMut>()
         .map_err(|_| anyhow::anyhow!("Invalid template"))?;
     fill_missing(doc.as_table_mut(), defaults.as_table());
+    // 2.3V rejects unknown keys. Drop only this new preference on rollback.
+    if rollback {
+        doc.remove("auto-update");
+    }
     Ok(doc.to_string())
 }
 
@@ -215,7 +219,7 @@ impl Prepared {
             let merged = match &old {
                 None => defaults,
                 Some(s) if file == ".env" => merge_env(s, &defaults)?,
-                Some(s) => merge_toml(s, &defaults)?,
+                Some(s) => merge_toml(s, &defaults, self.version == super::PREVIOUS)?,
             };
             let mut temp = tempfile::NamedTempFile::new_in(&next)?;
             temp.write_all(merged.as_bytes())?;
@@ -300,6 +304,27 @@ impl Prepared {
 mod tests {
     use super::*;
     #[test]
+    fn update_preference_survives_merge_and_rollback_remains_readable() {
+        let template = include_str!("../../config.example.toml");
+        let old = "port=9100\nretention_days=3\n[[channels]]\nguild='1'\nchannel='2'\n";
+        let defaulted = merge_toml(old, template, false).unwrap();
+        assert!(defaulted.contains("auto-update"));
+        assert!(
+            !crate::config::Config::parse(&defaulted)
+                .unwrap()
+                .auto_update
+        );
+        let upgraded =
+            merge_toml(&format!("auto-update=On # opt in\n{old}"), template, false).unwrap();
+        assert!(crate::config::Config::parse(&upgraded).unwrap().auto_update);
+        assert!(upgraded.contains("# opt in"));
+        let rolled_back = merge_toml(&upgraded, "port=8787", true).unwrap();
+        assert!(!rolled_back.contains("auto-update"));
+        let config = crate::config::Config::parse(&rolled_back).unwrap();
+        assert_eq!(config.port, 9100);
+        assert_eq!(config.channels[0].channel, "2");
+    }
+    #[test]
     fn preserve_settings_and_adopt_new_defaults() {
         let old = "# user\r\nexport TERMINAL_TOKEN='v1:synthetic'\r\nDASHBOARD_TOKEN=\r\nOTHER=ok";
         let template = "TERMINAL_TOKEN=\nDASHBOARD_TOKEN=replace\nNEW_SETTING=default\n";
@@ -308,7 +333,7 @@ mod tests {
         assert_eq!(merge_env(&merged, template).unwrap(), merged);
         let old="port=9123 # custom\narchive_all_servers=true\n[[channels]]\nguild='42'\nchannel='99'\n[options]\ncolor='blue'\n";
         let template="port=8787\nsave_dms=false\narchive_all_servers=false\n[options]\ncolor='red'\nsize=12\n";
-        let merged = merge_toml(old, template).unwrap();
+        let merged = merge_toml(old, template, false).unwrap();
         assert!(merged.contains("# custom"));
         let v = merged.parse::<toml::Value>().unwrap();
         assert_eq!(v["port"].as_integer(), Some(9123));
@@ -317,7 +342,7 @@ mod tests {
         assert_eq!(v["options"]["size"].as_integer(), Some(12));
         assert_eq!(v["archive_all_servers"].as_bool(), Some(true));
         assert_eq!(v["save_dms"].as_bool(), Some(false));
-        assert!(merge_toml("port=[", template).is_err());
+        assert!(merge_toml("port=[", template, false).is_err());
     }
     #[test]
     fn failed_swap_rolls_back_and_changed_settings_abort() {
@@ -358,7 +383,32 @@ mod tests {
     fn upgrade_running_copy() {
         if env::var_os("MS_UPDATE_TEST_CHILD").is_some() {
             let installer = fs::read(env::var_os("MS_TEST_INSTALLER").unwrap()).unwrap();
-            let plan = Prepared::stage(super::super::CURRENT, &installer).unwrap();
+            use super::super::{digest, verify, Offer, Updates, CURRENT, SHA256};
+            let config = crate::config::Config::settings().unwrap();
+            assert!(config.auto_update);
+            let updates = Updates::new(config.auto_update);
+            let offer = Offer {
+                tag: format!("MessageSaver{CURRENT}V"),
+                version: CURRENT.into(),
+                size: installer.len(),
+                hash: hex::encode(digest(&SHA256, &installer)),
+            };
+            let mut fixture = Some(offer);
+            let plan = tokio::runtime::Runtime::new().unwrap().block_on(async {
+                updates
+                    .watch_with(
+                        crate::access::Access::new(crate::access::Mode::Website),
+                        std::time::Duration::from_secs(180),
+                        || std::future::ready(fixture.take()),
+                        async |offer| {
+                            assert_eq!(updates.status().phase(), "preparing");
+                            verify(offer, &installer)?;
+                            Prepared::stage(&offer.version, &installer)
+                        },
+                    )
+                    .await
+            });
+            assert_eq!(updates.status().phase(), "installing");
             plan.apply().unwrap();
             return;
         }
@@ -369,7 +419,11 @@ mod tests {
         fs::copy(env::current_exe().unwrap(), &exe).unwrap();
         let settings = "DISCORD_BOT_TOKENS=synthetic\nTERMINAL_TOKEN=v1:sample\n";
         fs::write(root.join(".env"), settings).unwrap();
-        fs::write(root.join("config.toml"), "port=9012\nretention_days=4\n").unwrap();
+        fs::write(
+            root.join("config.toml"),
+            "port=9012\nretention_days=4\nauto-update=On\n",
+        )
+        .unwrap();
         for name in [".env.example", "config.example.toml", "README.md", LAUNCHER] {
             fs::write(root.join(name), "old").unwrap();
         }
@@ -405,6 +459,7 @@ mod tests {
             .unwrap()
             .parse::<toml::Value>()
             .unwrap();
+        assert_eq!(cfg["auto-update"].as_str(), Some("On"));
         assert_eq!(cfg["port"].as_integer(), Some(9012));
         assert_eq!(cfg["retention_days"].as_integer(), Some(4));
         assert_eq!(cfg["save_dms"].as_bool(), Some(false));
