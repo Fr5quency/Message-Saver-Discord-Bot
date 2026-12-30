@@ -4,16 +4,27 @@ from pathlib import Path
 import urllib.parse as url
 
 def respond(route):
-    global erased, update, state, saved, checked, rev
+    global erased, update, state, saved, checked, rev, issued
     req = route.request
     path = url.urlparse(req.url).path
     args = url.parse_qs(url.urlparse(req.url).query)
     if path == '/favicon.ico':
         return route.fulfill(status=204)
-    if path in ['/', '/style.css', '/app.js']:
+    if path == '/version':
+        return route.fulfill(body=release['current'])
+    if path == '/':
+        html=Path('web/index.html').read_text().replace('2.3.2V',release['current']+'V')
+        return route.fulfill(body=html, content_type='text/html', headers={'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"})
+    if path in ['/style.css', '/app.js']:
         return route.fulfill(path=Path('web') / (path.lstrip('/') or 'index.html'), headers={'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"})
-    if req.headers.get('authorization') != 'Bearer test':
+    auth=req.headers.get('authorization')
+    if path=='/api/stats' and auth=='Bearer reload.test' and issued:
+        issued=False
+    elif auth!='Bearer session.test' and not (path=='/api/stats' and auth=='Bearer test'):
         return route.fulfill(status=401, body='Invalid dashboard token')
+    if path == '/api/reload' and req.method == 'POST':
+        issued=True
+        return route.fulfill(json='reload.test')
     if path == '/api/settings':
         if req.method == 'POST':
             assert req.post_data_json['confirmed'] and req.post_data_json['original']==saved
@@ -30,7 +41,7 @@ def respond(route):
         checked=True
         return route.fulfill(json=release)
     if path == '/api/stats':
-        return route.fulfill(json=dict(update=update,time=1777777888,revision=rev,release=release,backup=dict(state='Scheduled',interval=24,keep=7), count=0 if erased else 51, bots=[dict(slot=1, name='Example', id='400', state=state, latency_ms=43,since=1777777777,diagnostics=['Check channel permissions'],reconnects=2,saved_this_run=51, errors=0)], retention_days=7, channels=1, archive_all_servers=(w == 390)))
+        return route.fulfill(headers={'X-MS-Session':'session.test'}, json=dict(update=update,time=1777777888,revision=rev,release=release,backup=dict(state='Scheduled',interval=24,keep=7), count=0 if erased else 51, bots=[dict(slot=1, name='Example', id='400', state=state, latency_ms=43,since=1777777777,diagnostics=['Check channel permissions'],reconnects=2,saved_this_run=51, errors=0)], retention_days=7, channels=1, archive_all_servers=(w == 390)))
     if path == '/api/update' and req.method == 'POST':
         decision=req.post_data_json
         assert decision['version']=='2.4.0'
@@ -57,9 +68,9 @@ with sync_playwright() as pw:
         page.set_default_timeout(10000)
         errors = []
         state='Connected'
-        release=dict(current='2.3.1',automatic=(w==390),installed=True,details=dict(latest='2.4V',notes='<b>sample changelog</b>'))
+        release=dict(current='2.3.2',automatic=(w==390),installed=True,details=dict(latest='2.4V',notes='<b>sample changelog</b>'))
         saved='retention_days=7\nport=8787'
-        checked=False
+        checked=issued=False
         rev=0
         erased = False
         update={}
@@ -175,6 +186,22 @@ with sync_playwright() as pw:
         assert L('#messages').text_content() == ''
         assert not L('#config').input_value()
         assert not L('#chart').text_content()
+        if w==1280:
+            # A locked tab refreshes without getting a new session.
+            release.update(current='2.3.3',automatic=True)
+            expect(L('.version')).to_have_text('2.3.3V',timeout=15000)
+            expect(L('#workspace')).to_be_hidden()
+            L('#token').fill('test')
+            L('#loginForm button').click()
+            expect(L('#workspace')).to_be_visible()
+            # Also cover upgrades that complete between two polls.
+            release.update(current='2.3.4')
+            expect(L('.version')).to_have_text('2.3.4V',timeout=15000)
+            expect(L('#workspace')).to_be_visible()
+            assert not issued
+            assert page.evaluate('sessionStorage.length===0 && !JSON.stringify(localStorage).includes("test")')
+            page.reload()
+            expect(L('#workspace')).to_be_hidden()
         assert not errors, errors
         print('Dashboard checks passed')
         page.close()

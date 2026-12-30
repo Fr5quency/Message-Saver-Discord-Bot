@@ -1,12 +1,16 @@
 'use strict';
 const $ = id => document.getElementById(id);
+const build=document.querySelector('.version').textContent.replace(/V$/,'');
+const reloadKey='message-saver.reload';
+let refreshing=false, automatic=false, disconnected=0;
 let token = '', offset = 0, filters = {}, generation = 0, searchGeneration = 0, timer = null;
 const notify = text => { $('notice').textContent = text; };
 async function api(path, options = {}) {
   const g = generation;
-  const r = await fetch(path, {...options, cache:'no-store', headers:{Authorization:`Bearer ${token}`, ...(options.headers || {})}});
+  const r = await fetch(path, {...options, cache:'no-store',redirect:'error', headers:{Authorization:`Bearer ${token}`, ...(options.headers || {})}});
   if (g !== generation) throw new Error('Session changed');
   if (r.status === 401) { lock(); throw new Error('Invalid dashboard token'); }
+  if (path==='/api/stats' && r.ok && r.headers.has('x-ms-session'))token=r.headers.get('x-ms-session');
   if (!r.ok) throw new Error(await r.text() || `HTTP ${r.status}`);
   return r;
 }
@@ -20,10 +24,12 @@ function showUpdate(update) {
   preparing = state === 'preparing' || state === 'installing';
   if (!visible) return;
   $('updateActions').hidden = preparing;
-  $('installUpdate').textContent=version==='2.3.0'?'Retry rollback':'Update';
-  $('updateTitle').textContent = version==='2.3.0' && !preparing ? 'Recovery failed · retry 2.3V' : preparing ? 'Preparing Message Saver ' + version + 'V' : 'Message Saver ' + version + 'V is available';
+  $('installUpdate').textContent=version==='2.3.1'?'Retry rollback':'Update';
+  $('updateTitle').textContent = version==='2.3.1' && !preparing ? 'Recovery failed · retry 2.3.1V' : preparing ? 'Preparing Message Saver ' + version + 'V' : 'Message Saver ' + version + 'V is available';
   $('updateDetail').textContent = preparing
-    ? 'The bot will finish saving and close when the update is ready. Start Message Saver again after installation.'
+    ? automatic && version!=='2.3.1'
+      ? 'The bot will restart in the same mode. Keep this tab open to reconnect automatically.'
+      : 'The bot will finish saving and close when the update is ready. Start Message Saver again after installation.'
     : state === 'failed'
     ? 'Update failed. Your current version is running. Check your connection, free space and build tools, then retry.'
     : 'Keep your settings and logs. All bots in this session will close after setup. Ignore hides this version until restart.';
@@ -41,7 +47,11 @@ async function decideUpdate(action) {
 }
 $('installUpdate').addEventListener('click',()=>decideUpdate('update'));
 $('ignoreUpdate').addEventListener('click',()=>decideUpdate('ignore'));
+function clearTicket(){
+  try{sessionStorage.removeItem(reloadKey);}catch{}
+}
 function lock() {
+  clearTicket(); refreshing=false;automatic=false;disconnected=0;
   paused=false; revision=null; original=null; reportData=null; previousBots.clear(); seenVersion='';
   $('filters').reset(); $('config').value=''; $('saveConfig').disabled=true;
   ['notes','chart','storage','configNote','controlNote','versions','checkNote','backupState','feedStatus','reportNote'].forEach(k=>$(k).replaceChildren());
@@ -85,6 +95,12 @@ async function stats() {
   const g=generation;
   const data=await (await api('/api/stats')).json();
   if(g!==generation)return;
+  if(data.release?.current && data.release.current!==build){
+    await reloadDashboard(g);
+    return;
+  }
+  if(disconnected){disconnected=0;notify('');$('workspace').hidden=false;}
+  automatic=!!data.release?.automatic;
   showUpdate(data.update);
   displayVersions(data.release);
   desktopAlerts(data);
@@ -124,18 +140,60 @@ async function messages(live=false) {
   $('page').textContent=`Page ${Math.floor(offset/50)+1}`;
   $('prev').disabled=offset===0; $('next').disabled=!data.more||offset>=100000;
 }
+// A refreshed page consumes a single-use 45-second code. Neither the
+// dashboard token nor the in-memory session is written to web storage.
+async function reloadDashboard(g){
+  if(refreshing||g!==generation)return;
+  refreshing=true;
+  try{
+    const code=await (await api('/api/reload',{method:'POST'})).json();
+    if(g!==generation)return;
+    try{sessionStorage.setItem(reloadKey,code);}catch{ /* reload locked if storage is disabled */ }
+    location.reload();
+  }catch(e){refreshing=false;throw e;}
+}
 const report=e=>{
   if(e.message==='Session changed')return;
-  if(preparing && e instanceof TypeError) {
-    lock();
-    notify('The session closed during the update. Start Message Saver again and check its version.');
-  } else notify(e.message);
+  if(e instanceof TypeError && token && !$('logout').hidden && automatic){
+    if(!disconnected)disconnected=Date.now();
+    if(Date.now()-disconnected<90000){
+      $('workspace').hidden=true;
+      notify('Reconnecting to Message Saver…');
+      return;
+    }
+    lock();notify('Connection lost. Sign in again when Message Saver is running.');
+  }else if(preparing && e instanceof TypeError){
+    lock();notify('The session closed during the update. Start Message Saver again and check its version.');
+  }else notify(e.message);
 };
-$('loginForm').addEventListener('submit',async e=>{
-  e.preventDefault(); generation++; token=$('token').value; $('token').value='';
-  try { await stats(); $('login').hidden=true; $('workspace').hidden=false; $('logout').hidden=false; notify(''); clearInterval(timer); timer=setInterval(()=>stats().catch(report),5000); await messages(); }
-  catch(e){report(e);}
+async function signIn(value){
+  const g=++generation;
+  token=value;
+  try {
+    await stats();
+    if(g!==generation||refreshing)return;
+    $('login').hidden=true;$('workspace').hidden=false;$('logout').hidden=false;notify('');
+    clearInterval(timer);timer=setInterval(()=>stats().catch(report),5000);
+    await messages();
+  }catch(e){
+    if(g===generation && $('logout').hidden)token='';
+    report(e);
+  }
+}
+$('loginForm').addEventListener('submit',e=>{
+  e.preventDefault();
+  const value=$('token').value;$('token').value='';
+  signIn(value);
 });
+// A locked tab may load new assets but must never start an authenticated session.
+setInterval(async()=>{
+  if(token||refreshing)return;
+  try{
+    const r=await fetch('/version',{cache:'no-store',redirect:'error'});
+    const current=await r.text();
+    if(!token&&r.ok&&/^\d+\.\d+\.\d+$/.test(current)&&current!==build)location.reload();
+  }catch{/* The local service may be replacing its executable. */}
+},5000);
 $('logout').addEventListener('click',lock);
 $('filters').addEventListener('submit',e=>{
   e.preventDefault();
@@ -236,8 +294,8 @@ $('check').onclick=async()=>{
   catch(e){$('check').disabled=false;report(e);}
 };
 $('rollback').onclick=async()=>{
-  if(!confirm('Reinstall 2.3V and close all bots? Keep a private backup first. Your current settings, archive and logs will stay in place. The auto-update option will be removed.'))return;
-  try{const g=generation;const result=await (await postJSON('/api/update',{action:'rollback',version:'2.3.0'})).json();if(g===generation)showUpdate(result);}
+  if(!confirm('Reinstall 2.3.1V and close all bots? Keep a private backup first. Your current settings, archive and logs will stay in place. Automatic installation will be turned off.'))return;
+  try{const g=generation;const result=await (await postJSON('/api/update',{action:'rollback',version:'2.3.1'})).json();if(g===generation)showUpdate(result);}
   catch(e){report(e);}
 };
 async function loadConfig(){
@@ -346,3 +404,9 @@ function desktopAlerts(data){
     seenVersion=data.update.version;send('Message Saver '+seenVersion+'V is available');
   }
 }
+
+let handoff;
+try{handoff=sessionStorage.getItem(reloadKey);}catch{}
+clearTicket();
+if(handoff)signIn(handoff);
+handoff=null;

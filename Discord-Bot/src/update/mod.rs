@@ -117,22 +117,22 @@ async fn prepare(client: &Client, offer: &Offer) -> Result<Prepared> {
     tokio::task::spawn_blocking(move || Prepared::stage(&version, &bytes)).await?
 }
 
-// Recovery target for 2.3.1. Only these two already published, verified
+// Recovery target for 2.3.2. Only these two already published, verified
 // installers are accepted. No URLs, hashes or paths are supplied by the UI.
-const PREVIOUS: &str = "2.3.0";
+const PREVIOUS: &str = "2.3.1";
 fn previous() -> Offer {
     #[cfg(windows)]
     let (size, hash) = (
-        6581261,
-        "930d303ae77e099734ea41d46bf009e8bf837c5c8f63af1e9724678fc67a7fef",
+        6599319,
+        "3e2ee1ec5d51c6e3ad19975dff806b2c81a9fb9155a7200e9379520ef7be71f1",
     );
     #[cfg(not(windows))]
     let (size, hash) = (
-        3246,
-        "3368038a22dcbe0a55084c0a88c7c0bb6da9cefed692c56d52c838e8dadb9a19",
+        3256,
+        "15648c02a8a2def11d94e7c3ea9fa7d7885f125f555a7db39b4b53b45808ffcc",
     );
     Offer {
-        tag: "MessageSaver2.3V".into(),
+        tag: "MessageSaver2.3.1V".into(),
         version: PREVIOUS.into(),
         size,
         hash: hash.into(),
@@ -140,7 +140,7 @@ fn previous() -> Offer {
 }
 pub async fn rollback() -> Result<()> {
     ensure!(Prepared::installed(), "Run from the installation folder");
-    println!("Reinstalling 2.3V. Only the unsupported auto-update option will be removed.");
+    println!("Reinstalling 2.3.1V with automatic installation turned off.");
     let client = Client::builder()
         .https_only(true)
         .user_agent(concat!("MessageSaver/", env!("CARGO_PKG_VERSION")))

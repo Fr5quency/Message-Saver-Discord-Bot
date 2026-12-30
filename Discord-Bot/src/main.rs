@@ -9,6 +9,8 @@ mod fleet;
 mod insights;
 mod logs;
 mod names;
+mod restart;
+mod session;
 mod update;
 mod vault;
 mod viewer;
@@ -32,16 +34,16 @@ async fn main() -> Result<()> {
         }
         _ => {}
     }
-    let mode = if std::env::args().nth(1).as_deref() == Some("--rollback") {
-        access::Mode::Website
-    } else if std::env::args().nth(1).as_deref() == Some("--logs") {
-        access::Mode::Viewer
-    } else {
-        access::Mode::choose()?
+    let action = std::env::args().nth(1);
+    let resume = action.as_deref() == Some("--resume-update");
+    let choice = match action.as_deref() {
+        Some("--rollback") => Some(access::Mode::Website),
+        Some("--logs") => Some(access::Mode::Viewer),
+        Some("--resume-update") => None,
+        _ => Some(access::Mode::choose()?),
     };
-    // Both viewer entry points work offline, without loading bot settings or opening SQLite.
-    config::load_env()?;
-    if mode == access::Mode::Viewer {
+    let imported = config::load_env()?;
+    if choice == Some(access::Mode::Viewer) {
         return viewer::browse(&std::env::var("TERMINAL_TOKEN").unwrap_or_default());
     }
     let (cfg, mut secrets) = config::Config::load()?;
@@ -51,17 +53,53 @@ async fn main() -> Result<()> {
         .create(true)
         .truncate(false)
         .open(".message-saver.lock")?;
-    instance.try_lock().context(
-        "Another bot session is running in this folder. Use one session for all bot tokens.",
-    )?;
-    if std::env::args().nth(1).as_deref() == Some("--rollback") {
+    // On Windows a newly spawned process can begin before its parent exits.
+    // The handoff pipe is consumed before any bot starts or dashboard binds.
+    let resumed = if resume {
+        Some(restart::Session::read(&secrets.terminal)?)
+    } else {
+        None
+    };
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        match instance.try_lock() {
+            Ok(()) => break,
+            Err(std::fs::TryLockError::WouldBlock)
+                if resume && std::time::Instant::now() < deadline =>
+            {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            Err(e) => {
+                return Err(e).context(
+                    "Another bot session is running in this folder. Use one session for all bot tokens."
+                );
+            }
+        }
+    }
+    if action.as_deref() == Some("--rollback") {
         return update::rollback().await;
     }
-    let updates = update::Updates::new(cfg.auto_update);
+    let mode = choice
+        .or_else(|| resumed.as_ref().map(|s| s.access.mode))
+        .context("Missing restart mode")?;
     secrets.check(mode)?;
-    let mut access = access::Access::new(mode);
-    if mode.files() {
-        access.key = Some(vault::enroll(&mut secrets)?);
+    let mut session = if let Some(session) = resumed {
+        session
+    } else {
+        let mut access = access::Access::new(mode);
+        if mode.files() {
+            access.key = Some(vault::enroll(&mut secrets)?);
+        }
+        restart::Session::initial(access)
+    };
+    let access = session.access.clone();
+    let automatic = cfg.auto_update;
+    let updates = update::Updates::new(automatic);
+    if resume && access.unlocked() {
+        println!(
+            "Message Saver {}V resumed · {mode:?}",
+            env!("CARGO_PKG_VERSION")
+        );
     }
     let cfg = Arc::new(cfg);
     std::fs::create_dir_all("data").context("Create private data directory")?;
@@ -72,11 +110,7 @@ async fn main() -> Result<()> {
     } else if cfg.channels.is_empty() {
         println!("No server channels enabled.");
     }
-    let statuses: bot::Statuses = Arc::new(RwLock::new(
-        (1..=secrets.tokens.len())
-            .map(bot::BotStatus::new)
-            .collect(),
-    ));
+    let statuses: bot::Statuses = Arc::new(RwLock::new(session.bots(secrets.tokens.len())));
     if std::env::var("DESKTOP_NOTIFICATIONS").as_deref() == Ok("1") {
         tokio::spawn(desktop::monitor(statuses.clone(), updates.clone()));
     }
@@ -90,7 +124,7 @@ async fn main() -> Result<()> {
             db.clone(),
             cfg.clone(),
             statuses.clone(),
-            secrets.dashboard,
+            session::Auth::new(secrets.dashboard, &session.seed),
             backups,
             mode,
             updates.clone(),
@@ -130,7 +164,15 @@ async fn main() -> Result<()> {
     if let Some(plan) = prepared {
         db.run(|_| Ok(())).await?; // SQLite commit barrier and pending file removals
         let version = plan.version.clone();
+        let restart = automatic && !plan.is_rollback();
+        let executable = std::env::current_exe()?;
+        if restart {
+            session.remember(&statuses.read().await)?;
+        }
         plan.apply()?;
+        if restart {
+            return session.launch(&executable, imported);
+        }
         if mode.files() {
             println!("Installed {version}V. Start Message Saver again to resume.");
         }

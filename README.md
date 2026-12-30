@@ -1,14 +1,14 @@
-# Message Saver Discord Bot · 2.3.1V
+# Message Saver Discord Bot · 2.3.2V
 
 Save new Discord messages on your device in encrypted files, a local dashboard, or both. You choose the output each time you start the bot.
 
-[Windows installer](https://github.com/Fr5quency/Message-Saver-Discord-Bot/releases/download/MessageSaver2.3.1V/MessageSaverBot-Setup.exe) · [Termux and Linux installer](https://github.com/Fr5quency/Message-Saver-Discord-Bot/releases/download/MessageSaver2.3.1V/setup-termux.sh) · [Updating an existing installation](MIGRATION.md)
+[Windows installer](https://github.com/Fr5quency/Message-Saver-Discord-Bot/releases/download/MessageSaver2.3.2V/MessageSaverBot-Setup.exe) · [Termux and Linux installer](https://github.com/Fr5quency/Message-Saver-Discord-Bot/releases/download/MessageSaver2.3.2V/setup-termux.sh) · [Updating an existing installation](MIGRATION.md)
 
 **Already installed?** [Set up your tokens](#tokens) → [choose which messages to save](#recording) → [start the bot](#startup).
 
-## What's new in 2.3.1V
+## What's new in 2.3.2V
 
-[Automatic installation](#automatic-updates) is optional and off by default.
+[Automatic updates](#automatic-updates) now restart the bot in the same mode and refresh open dashboard tabs. Signed-in tabs reconnect automatically. The feature is off by default.
 
 Open **Website only** or **Both** and sign in on the same device. The dashboard token now allows bot control, configuration changes, updates and rollback. Keep it private and lock the dashboard before leaving the device.
 
@@ -16,7 +16,7 @@ Open **Website only** or **Both** and sign in on the same device. The dashboard 
 - **Bots** shows uptime for each current connection, heartbeat latency, reconnects, messages saved this session, errors and cached permission warnings. Start, stop or restart a single bot. A stopped slot stays off for this session. Missed messages cannot be recovered. Disconnected or crashed clients retry automatically with increasing delays up to five minutes. If the entire application exits, start it again. Check Message Content Intent and channel access when troubleshooting. Hidden channels may be absent from Discord’s cache.
 - **Activity** groups retained dashboard messages by UTC hour, day, server or channel. Select a bar to open its records. Refresh to recalculate charts, database size, log size, backup size and free disk space. Remaining message capacity is an estimate based on average stored size. Terminal-only text stays outside the web archive.
 - **Settings** offers dark, light and AMOLED black themes and a custom accent. Browser alerts require permission and an unlocked tab. The configuration editor validates `config.toml` and refuses conflicting edits. Changes apply after restart. Review recording permissions and data removal before saving. Never put secrets in this file or its comments.
-- **Check for updates** reads GitHub’s latest release and changelog. Manual checks are limited to one per minute. Automatic checks continue every three minutes. Rollback reinstalls the verified **2.3V** build and keeps settings, data and logs. It requires network access and the same build tools as an update. Rollback drops the unsupported `auto-update` preference. To recover without the dashboard, stop all bots, open the setup folder and run `.\\discord_client.exe --rollback` on Windows or `bash start-bot.sh --rollback` on Termux or Linux. Restart after installation and choose **Ignore** if you want to stay on that version.
+- **Check for updates** reads GitHub’s latest release and changelog. Manual checks are limited to one per minute. Automatic checks continue every three minutes. Rollback reinstalls the verified **2.3.1V** build and keeps settings, data and logs. It requires network access and the same build tools as an update. Rollback resets automatic installation to Off. To recover without the dashboard, stop all bots, open the setup folder and run `.\\discord_client.exe --rollback` on Windows or `bash start-bot.sh --rollback` on Termux or Linux. Restart after installation and choose **Ignore** if you want to stay on that version.
 
 ### Native alerts and encrypted backups
 
@@ -30,15 +30,17 @@ These options start disabled. Edit `.env` in the installation folder and restart
 
 ## Automatic updates
 
-In **2.3.1V** or later, set this in `config.toml` above any `[[channels]]` blocks and restart to enable automatic installation.
+In **2.3.2V** or later, set this in `config.toml` above any `[[channels]]` blocks and restart to enable automatic installation.
 
 ```toml
 auto-update = "On"
 ```
 
-The app also accepts `auto-update=On`. The default `"Off"` or an absent key keeps the **Update** and **Ignore** prompt. Both modes check for updates. With **On**, verified releases install without confirmation. Reopen the app after installation. A failed download leaves the session running with manual retry available.
+The app also accepts `auto-update=On`. The default `"Off"` or an absent key keeps the **Update** and **Ignore** prompt. Both modes check for updates. With **On**, verified releases install without confirmation. The bot restarts in the same mode. Stopped bot slots stay stopped, and the hourly terminal lock keeps its original deadline. A failed download leaves the session running with manual retry available.
 
-On 2.2.4V or 2.3V, wait up to three minutes for the prompt. On 2.2.2V and 2.2.3V, choose **Update** when prompted. Those versions check every six hours. Restart once to check sooner. On 2.2.1V or earlier, install **2.3.1V** manually once. Start the installed app as usual. In modes 1–3, it checks the public GitHub Latest release at startup and every three minutes while running. New stable releases appear when GitHub has published the installer and its checksum for your platform. If offline or rate limited, the app tries again on the next check. It sends no tokens, settings or message data to GitHub. The offline viewer skips these checks.
+**Upgrading from 2.3.1V or earlier requires one final manual start.** Select your mode and sign in again. Future automatic upgrades refresh open tabs on the same port. Unlocked tabs reconnect with a single-use code that expires in 45 seconds. Locked tabs stay locked. A changed token, a manual restart or blocked tab storage requires a new sign-in.
+
+On 2.2.4V or 2.3V, wait up to three minutes for the prompt. On 2.2.2V and 2.2.3V, choose **Update** when prompted. Those versions check every six hours. Restart once to check sooner. On 2.2.1V or earlier, install **2.3.2V** manually once. Start the installed app as usual. In modes 1–3, it checks the public GitHub Latest release at startup and every three minutes while running. New stable releases appear when GitHub has published the installer and its checksum for your platform. If offline or rate limited, the app tries again on the next check. It sends no tokens, settings or message data to GitHub. The offline viewer skips these checks.
 
 - **Dashboard** — Sign in and choose **Update** or **Ignore** in the new version banner.
 - **Windows terminal** — Choose **Yes** to update or **No** to ignore in the Windows dialog.
@@ -48,14 +50,14 @@ On 2.2.4V or 2.3V, wait up to three minutes for the prompt. On 2.2.2V and 2.2.3V
 
 Before switching versions, the app validates the merged settings, finishes active message operations and stops all bot clients in that session. It replaces the program in the same folder, keeps existing values in `.env` and `config.toml`, adds missing defaults, and leaves `data` and `Logs` in place. Use one bot session per folder with comma-separated tokens. The offline viewer can still run separately.
 
-**Start Message Saver again** after it closes. Confirm the new version in the menu. The app cannot recover messages missed while closed. A failed download or preparation leaves the old session running. If a file swap fails, the updater attempts to restore the previous files. Keep private backups in case of interruption.
+For manual updates, **start Message Saver again** after it closes. Confirm the new version in the menu. The app cannot recover messages missed while closed. A failed download or preparation leaves the old session running. If a file swap fails, the updater attempts to restore the previous files. Keep private backups in case of interruption.
 
 ## Installation
 
 ### Windows
 
 1. Run `MessageSaverBot-Setup.exe`. The installer is unsigned. The Windows version includes the compiled bot.
-2. Open **Start → Message Saver Bot V2 → Open Setup Folder**. The shortcut still says **V2** in 2.3.1V. The default location is `%LOCALAPPDATA%\MessageSaverBotV2`.
+2. Open **Start → Message Saver Bot V2 → Open Setup Folder**. The shortcut still says **V2** in 2.3.2V. The default location is `%LOCALAPPDATA%\MessageSaverBotV2`.
 3. Edit the existing `.env` and `config.toml` files in that folder. Keep their exact names, without a `.txt` extension.
 
 ### Android with Termux
@@ -152,7 +154,7 @@ On Windows choose **Start → Message Saver Bot V2 → Start Bot**. On Linux or 
 
 ### Protected logs
 
-In 2.3.1V, option **4**, the Windows shortcut and `--logs` use the original terminal token and its saved verifier. You can browse offline without Discord credentials, a dashboard token or `config.toml`. If you use the older 2.2V build, use the **Open Protected Logs** shortcut or `--logs` for offline access.
+In 2.3.2V, option **4**, the Windows shortcut and `--logs` use the original terminal token and its saved verifier. You can browse offline without Discord credentials, a dashboard token or `config.toml`. If you use the older 2.2V build, use the **Open Protected Logs** shortcut or `--logs` for offline access.
 
 Open **Open Protected Logs** in the Windows Start menu, choose **4** in a new console, or run `bash ~/.local/share/message-saver-bot/start-bot.sh --logs`. Click a folder or file in a mouse-enabled terminal, or browse with **↑ / ↓** and press **Enter** to open an item. Press **Backspace** to go back and **Q** to quit. The viewer exits after an hour.
 
@@ -169,11 +171,11 @@ The numbers are the server, channel and message IDs. Folders appear when the fir
 
 **Privacy** On disk, the example file is `delta.user (789).txt.locked`. Encryption protects its contents. Anyone with folder access can see usernames, folder names and IDs. Keep the installation private and inform participants. Names use the Discord username at capture time. File names replace unsupported characters with underscores.
 
-In modes **1** and **3**, the first bot connection starts the hourly lock timer. In 2.3.1V the terminal locks even if every bot disconnects. The lock leaves background saving active for incoming messages. Unlocking restores the previous screen on terminals that support alternate screens. Lock your device to protect scrollback and other copies.
+In modes **1** and **3**, the first bot connection starts the hourly lock timer. In 2.3.2V the terminal locks even if every bot disconnects. The lock leaves background saving active for incoming messages. Unlocking restores the previous screen on terminals that support alternate screens. Lock your device to protect scrollback and other copies.
 
 ### Local dashboard
 
-In modes **2** and **3**, open [http://127.0.0.1:8787](http://127.0.0.1:8787) on the same device. If you changed `port`, use that port. Keep the dashboard local. Its token stays in the tab until you lock, reload or close it. The hourly terminal lock leaves the website session active.
+In modes **2** and **3**, open [http://127.0.0.1:8787](http://127.0.0.1:8787) on the same device. If you changed `port`, use that port. Keep the dashboard local. The tab exchanges the dashboard token for an in-memory session. Locking, manually reloading or closing the tab clears that session. The hourly terminal lock leaves the website session active.
 
 The dashboard shows the server, channel, author username and recording bot username with their IDs. A server nickname or display name never substitutes for the username. Webhooks use the author name Discord provides. For older messages without a saved username, the dashboard and JSON export try the latest matching username in the retained archive, then the connected bot's profile cache or Discord's user API. These names may differ from the ones in use at the time. Each request looks up at most 50 uncached accounts and waits up to three seconds. Unresolved names appear as **Username unavailable** with the ID and export as empty strings. No message history is downloaded. Statistics refresh every five seconds. Page one refreshes live unless paused. New JSON downloads put each message in its own indented block inside a single array. Download again to replace an older compact export. CSV and JSON downloads use the last applied filters and allow up to 10,000 matching records.
 

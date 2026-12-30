@@ -1,12 +1,14 @@
-# Verifying Message Saver 2.3.1V
+# Verifying Message Saver 2.3.2V
 
 [GitHub Actions](https://github.com/Fr5quency/Message-Saver-Discord-Bot/actions/workflows/rust.yml) runs Windows and Linux builds, unit tests, SQL checks and Clippy. Chrome exercises the dashboard using synthetic data at desktop and mobile widths. It checks authentication, server and channel labels, DM labels, filters, pagination, downloads, purge and locking.
 
 The Windows job creates an NSIS installer, compares the installed executable with the build, checks blank credentials and default settings, and tests a reinstall. Linux runs the installer in an isolated home folder and checks the installed build and configuration. Unit tests simulate an expired terminal session and check terminal-only indexing, encrypted file edits and deletions, DM consent, and rejection of wrong tokens and altered data.
 
-## 2.3.1V checks
+## 2.3.2V checks
 
-Both installers check the Off default. The in-place upgrade test starts with `auto-update=On` in a disposable installation and uses a synthetic offer with the actual installer. The test checks that staging starts without user input and that the setting survives installation. Failed downloads return to manual retry. The rollback test verifies the official 2.3V installer can read the resulting configuration.
+A child process receives the restart data through an anonymous pipe for each running mode. Tests check stopped bot slots, encrypted log compatibility, locked terminals and rejected invalid handoffs. Session tests check token changes, cold starts, ticket expiry and replay. The browser test changes the version between polls and checks automatic reconnection, locked tabs and manual refresh.
+
+Both installers check the Off default. The in-place upgrade test starts with `auto-update=On` in a disposable installation and uses a synthetic offer with the actual installer. The test checks that staging starts without user input and that the setting survives installation. Failed downloads return to manual retry. The rollback test verifies the official 2.3.1V installer can read the resulting configuration.
 
 The Rust suite covers independent bot commands, connection transitions, search boundaries, chart counts, valid and conflicting configuration edits, backup rotation, wrong passwords, corruption and recovery. Browser tests simulate two viewport widths and exercise live refresh, pausing, bot commands, filters, activity charts, capacity, settings, theme switching and locking.
 

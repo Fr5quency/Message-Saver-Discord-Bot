@@ -18,7 +18,7 @@ pub enum Mode {
 impl Mode {
     pub fn choose() -> Result<Self> {
         loop {
-            println!("\nMessage Saver 2.3.1V\n  1  Terminal + Logs folder\n  2  Website only\n  3  Both\n  4  Open protected logs");
+            println!("\nMessage Saver 2.3.2V\n  1  Terminal + Logs folder\n  2  Website only\n  3  Both\n  4  Open protected logs");
             print!("Choose 1, 2, 3 or 4: ");
             io::stdout().flush()?;
             let mut choice = String::new();
@@ -64,6 +64,21 @@ impl Access {
                 .lock()
                 .unwrap()
                 .get_or_insert_with(|| Instant::now() + HOUR);
+        }
+    }
+    // An automatic restart must not buy another hour or unlock a locked terminal.
+    // Zero denotes a timer which has not yet started.
+    pub fn lock_at(&self) -> u64 {
+        self.until.lock().unwrap().map_or(0, |end| {
+            crate::database::now() as u64 + end.saturating_duration_since(Instant::now()).as_secs()
+        })
+    }
+    pub fn resume_lock(&self, deadline: u64) {
+        if self.mode.files() && deadline != 0 {
+            let seconds = deadline
+                .saturating_sub(crate::database::now() as u64)
+                .min(HOUR.as_secs());
+            *self.until.lock().unwrap() = Some(Instant::now() + Duration::from_secs(seconds));
         }
     }
     pub fn unlocked(&self) -> bool {
@@ -122,6 +137,7 @@ impl Access {
         }
     }
     pub async fn monitor(self, token: String, updates: crate::update::Updates) -> Result<()> {
+        let mut inherited_lock = !self.unlocked();
         loop {
             tokio::select! {
                 biased;
@@ -148,6 +164,12 @@ impl Access {
             });
             // Never restore the previous screen if the prompt failed or the reader stopped.
             recv.await??;
+            if inherited_lock {
+                // An exec during the previous hidden prompt skips its cleanup.
+                // Never restore echo until authentication has succeeded.
+                crate::restart::finish_interrupted_prompt();
+                inherited_lock = false;
+            }
             execute!(io::stdout(), LeaveAlternateScreen)?;
             *self.until.lock().unwrap() = Some(Instant::now() + HOUR);
             println!("Terminal unlocked.");

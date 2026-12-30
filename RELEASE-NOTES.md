@@ -1,18 +1,22 @@
 <img width="1774" height="887" alt="Message Saver Bot artwork" src="https://github.com/user-attachments/assets/8fd9c5e5-c2f8-4975-9d97-80a2681bb0d3" />
 
-## Message Saver 2.3.1V for Windows, Android (Termux) and Linux
+## Message Saver 2.3.2V for Windows, Android (Termux) and Linux
 
-[Download Windows installer](https://github.com/Fr5quency/Message-Saver-Discord-Bot/releases/download/MessageSaver2.3.1V/MessageSaverBot-Setup.exe) · [Download Termux and Linux installer](https://github.com/Fr5quency/Message-Saver-Discord-Bot/releases/download/MessageSaver2.3.1V/setup-termux.sh)
+[Download Windows installer](https://github.com/Fr5quency/Message-Saver-Discord-Bot/releases/download/MessageSaver2.3.2V/MessageSaverBot-Setup.exe) · [Download Termux and Linux installer](https://github.com/Fr5quency/Message-Saver-Discord-Bot/releases/download/MessageSaver2.3.2V/setup-termux.sh)
 
-### What's new in 2.3.1V
+### What's new in 2.3.2V
 
-Automatic installation is **Off** by default. After installing 2.3.1V, set `auto-update = "On"` in `config.toml` above any `[[channels]]` blocks and restart. The shorter `auto-update=On` also works. The dashboard shows the active setting under **Settings**.
+With **auto-update On**, verified updates now restart Message Saver in the same mode. Running bots reconnect, manually stopped slots stay stopped and the hourly terminal lock keeps its deadline.
 
-With **Off**, the normal update prompt remains. With **On**, new verified releases install without confirmation. Reopen Message Saver when installation finishes. Rolling back to 2.3V removes the unsupported setting.
+Leave your dashboard tabs open. They refresh to the new version on the same port. Signed-in tabs reconnect using a single-use code without storing the dashboard token. Locked tabs stay locked.
+
+**Coming from 2.3.1V or earlier?** Reopen the app, choose your mode and sign in once after installing 2.3.2V. Hands-free restarts begin with the next automatic update.
+
+Automatic installation stays **Off** by default. To enable it, set `auto-update = "On"` or `auto-update=On` in `config.toml` above any `[[channels]]` blocks and restart. Check the active setting in **Settings**. Rolling back to 2.3.1V resets automatic installation to Off.
 
 ### Update an existing installation
 
-Back up your settings and logs privately first. **2.3V** and **2.2.4V** check at startup and every three minutes. **2.2.2V** and **2.2.3V** check every six hours or when restarted. The menu shows **2.3.1V** after upgrading. The internal version number is **2.3.1**.
+Back up your settings and logs privately first. **2.3.1V**, **2.3V** and **2.2.4V** check at startup and every three minutes. **2.2.2V** and **2.2.3V** check every six hours or when restarted. The menu shows **2.3.2V** after upgrading. The internal version number is **2.3.2**.
 
 - **Dashboard** — Sign in and click **Update** or **Ignore**.
 - **Windows terminal** — Choose **Yes** to update or **No** to ignore.
@@ -30,7 +34,7 @@ For manual upgrades, stop all running copies first. Back up `.env`, `config.toml
 
 1. Download and run **MessageSaverBot-Setup.exe**. The installer is unsigned. For an upgrade, choose the same installation folder.
 2. Open **Start → Message Saver Bot V2 → Open Setup Folder**. For a first install, follow **First setup** below.
-3. Open **Start → Message Saver Bot V2 → Start Bot** and check for **2.3.1V**. Use **Open Protected Logs** to browse offline.
+3. Open **Start → Message Saver Bot V2 → Start Bot** and check for **2.3.2V**. Use **Open Protected Logs** to browse offline.
 
 ### Android with Termux
 
@@ -45,7 +49,7 @@ For manual upgrades, stop all running copies first. Back up `.env`, `config.toml
 
    ```bash
    cd ~
-   curl -fL https://github.com/Fr5quency/Message-Saver-Discord-Bot/releases/download/MessageSaver2.3.1V/setup-termux.sh -o setup-termux-2.3.1.sh && bash setup-termux-2.3.1.sh
+   curl -fL https://github.com/Fr5quency/Message-Saver-Discord-Bot/releases/download/MessageSaver2.3.2V/setup-termux.sh -o setup-termux-2.3.2.sh && bash setup-termux-2.3.2.sh
    ```
 
 3. Keep Termux open while the bot builds. When installation finishes, follow **First setup** if needed, then run the launcher.
@@ -63,11 +67,11 @@ For manual upgrades, stop all running copies first. Back up `.env`, `config.toml
    sudo apt install build-essential curl tar sed coreutils nano
    ```
 
-2. After installing Rust, open a new terminal and run the following as your normal user. The installer downloads the fixed 2.3.1V source, runs the tests and builds locally.
+2. After installing Rust, open a new terminal and run the following as your normal user. The installer downloads the fixed 2.3.2V source, runs the tests and builds locally.
 
    ```bash
    cd ~
-   curl -fL https://github.com/Fr5quency/Message-Saver-Discord-Bot/releases/download/MessageSaver2.3.1V/setup-termux.sh -o setup-termux-2.3.1.sh && bash setup-termux-2.3.1.sh
+   curl -fL https://github.com/Fr5quency/Message-Saver-Discord-Bot/releases/download/MessageSaver2.3.2V/setup-termux.sh -o setup-termux-2.3.2.sh && bash setup-termux-2.3.2.sh
    ```
 
 3. Follow **First setup** if needed, then run the launcher.
@@ -92,7 +96,7 @@ nano config.toml
 
 ### Check the installation
 
-The startup menu should show **Message Saver 2.3.1V**. In modes **2** and **3**, open the [local dashboard](http://127.0.0.1:8787) on the same device if using the default port. To open existing logs in Termux or Linux without starting another bot, choose **4** or run the following command.
+The startup menu should show **Message Saver 2.3.2V**. In modes **2** and **3**, open the [local dashboard](http://127.0.0.1:8787) on the same device if using the default port. To open existing logs in Termux or Linux without starting another bot, choose **4** or run the following command.
 
 ```bash
 bash ~/.local/share/message-saver-bot/start-bot.sh --logs

@@ -78,12 +78,17 @@ pub fn valid_id(s: &str) -> bool {
     s.parse::<u64>().is_ok_and(|v| v > 0 && v.to_string() == s)
 }
 
-pub fn load_env() -> Result<()> {
+pub fn load_env() -> Result<Vec<std::ffi::OsString>> {
+    // A restart should reload file values while retaining shell overrides.
+    let inherited: HashSet<_> = env::vars_os().map(|(k, _)| k).collect();
     // Missing .env is fine if variables are supplied by the shell.
     if std::path::Path::new(".env").try_exists()? {
         dotenvy::from_path(".env").context("Could not read .env")?;
     }
-    Ok(())
+    Ok(env::vars_os()
+        .map(|(k, _)| k)
+        .filter(|k| !inherited.contains(k))
+        .collect())
 }
 
 impl Config {

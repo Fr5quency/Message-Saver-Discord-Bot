@@ -55,7 +55,7 @@ jobs:
           cmp Discord-Bot/config.example.toml "$dest/config.toml"
           grep -qx 'auto-update = "Off"' "$dest/config.toml"
           grep -qx '# preserve test' "$dest/.env"
-          test "$(bash "$dest/start-bot.sh" --version)" = "2.3.1"
+          test "$(bash "$dest/start-bot.sh" --version)" = "2.3.2"
           if bash "$dest/start-bot.sh" <<< 2 2>startup.log; then exit 1; fi
           grep -q 'DISCORD_BOT_TOKENS' startup.log
       - name: Build Windows installer
@@ -85,7 +85,7 @@ jobs:
             export MS_TEST_INSTALLER="$PWD/../setup-termux.sh"
           fi
           cargo test --locked update::install::tests::upgrade_running_copy -- --ignored --exact --nocapture
-      - name: Verify rollback to the published 2.3V installer
+      - name: Verify rollback to the published 2.3.1V installer
         shell: bash
         run: |
           set -euo pipefail
@@ -96,7 +96,7 @@ jobs:
             cd "$RUNNER_TEMP/test-home/.local/share/message-saver-bot"
             exe=./discord_client
           fi
-          test "$("$exe" --version)" = 2.3.1
+          test "$("$exe" --version)" = 2.3.2
           echo 'DISCORD_BOT_TOKENS=synthetic' > .env
           echo 'BACKUP_KEEP=9' >> .env
           printf 'port=9234\nretention_days=5\nauto-update=On\n' >config.toml
@@ -104,7 +104,7 @@ jobs:
           echo test >Logs/keep
           echo test >data/backups/keep
           "$exe" --rollback
-          test "$("$exe" --version)" = 2.3.0
+          test "$("$exe" --version)" = 2.3.1
           grep -q 'BACKUP_KEEP=9' .env
           grep -q 'port=9234' config.toml
           if grep -q '^auto-update' config.toml; then exit 1; fi

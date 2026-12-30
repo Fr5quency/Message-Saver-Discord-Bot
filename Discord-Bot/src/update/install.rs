@@ -40,7 +40,7 @@ fn merge_toml(old: &str, template: &str, rollback: bool) -> Result<String> {
         .parse::<DocumentMut>()
         .map_err(|_| anyhow::anyhow!("Invalid template"))?;
     fill_missing(doc.as_table_mut(), defaults.as_table());
-    // 2.3V rejects unknown keys. Drop only this new preference on rollback.
+    // Fall back to Off so the previous version cannot immediately undo a rollback.
     if rollback {
         doc.remove("auto-update");
     }
@@ -125,6 +125,10 @@ pub struct Prepared {
 }
 
 impl Prepared {
+    pub fn is_rollback(&self) -> bool {
+        self.version == super::PREVIOUS
+    }
+
     pub fn installed() -> bool {
         let Ok(exe) = env::current_exe() else {
             return false;

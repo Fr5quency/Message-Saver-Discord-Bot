@@ -3,17 +3,17 @@ use chacha20poly1305::{aead::{Aead,AeadCore,KeyInit,OsRng,Payload},XChaCha20Poly
 use std::{fs,io::Write,path::Path,sync::Arc};
 use zeroize::Zeroizing;
 
-pub type Key=Arc<XChaCha20Poly1305>;
+pub type Key=Arc<Zeroizing<[u8;32]>>;
 const MARK:&[u8]=b"Message Saver terminal key v1";
 fn derive(input:&str,salt:&[u8])->Result<Key>{
     let mut raw=Zeroizing::new([0u8;32]);
     argon2::Argon2::default().hash_password_into(input.as_bytes(),salt,&mut *raw)
         .map_err(|_|anyhow!("Could not derive the terminal key"))?;
-    Ok(Arc::new(XChaCha20Poly1305::new((&*raw).into())))
+    Ok(Arc::new(raw))
 }
 pub fn seal(key:&Key,id:&str,text:&[u8])->Result<Vec<u8>>{
     let nonce=XChaCha20Poly1305::generate_nonce(&mut OsRng);
-    let data=key.encrypt(&nonce,Payload{msg:text,aad:id.as_bytes()})
+    let data=XChaCha20Poly1305::new(key.as_ref().as_ref().into()).encrypt(&nonce,Payload{msg:text,aad:id.as_bytes()})
         .map_err(|_|anyhow!("Encryption failed"))?;
     let mut out=nonce.to_vec();
     out.extend(data);
@@ -21,7 +21,7 @@ pub fn seal(key:&Key,id:&str,text:&[u8])->Result<Vec<u8>>{
 }
 pub fn open(key:&Key,id:&str,data:&[u8])->Result<Vec<u8>>{
     ensure!(data.len()>=40,"Incomplete encrypted file");
-    key.decrypt(XNonce::from_slice(&data[..24]),Payload{msg:&data[24..],aad:id.as_bytes()})
+    XChaCha20Poly1305::new(key.as_ref().as_ref().into()).decrypt(XNonce::from_slice(&data[..24]),Payload{msg:&data[24..],aad:id.as_bytes()})
         .map_err(|_|anyhow!("Wrong token or damaged file"))
 }
 pub fn register(input:&str)->Result<(String,Key)>{
@@ -36,6 +36,15 @@ pub(crate) fn verify(record:&str,input:&str)->Result<Option<Key>>{
     ensure!(data.len()==64+MARK.len(),"Invalid terminal verifier");
     let key=derive(input,&data[..24])?;
     Ok(open(&key,"terminal",&data[24..]).is_ok_and(|v|v==MARK).then_some(key))
+}
+// A resume flag alone cannot unlock an archive. Verify the inherited key
+// against the same enrolled marker used for interactive login.
+pub fn resume(record:&str,raw:Zeroizing<[u8;32]>)->Result<Key>{
+    let data=hex::decode(record.strip_prefix("v1:").context("Missing terminal verifier")?)?;
+    ensure!(data.len()==64+MARK.len(),"Invalid terminal verifier");
+    let key=Arc::new(raw);
+    ensure!(open(&key,"terminal",&data[24..])?==MARK,"Invalid restart key");
+    Ok(key)
 }
 pub fn login(record:&str)->Result<Key>{
     loop {

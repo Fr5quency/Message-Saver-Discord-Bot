@@ -1,3 +1,4 @@
+use crate::session::Auth;
 use crate::{
     bot::Statuses,
     config::{valid_id, Config},
@@ -15,14 +16,13 @@ use axum::{
 use serde::Deserialize;
 use serde_json::json;
 use std::sync::Arc;
-use subtle::ConstantTimeEq;
 
 #[derive(Clone)]
 struct App {
     db: Db,
     cfg: Arc<Config>,
     statuses: Statuses,
-    secret: Arc<str>,
+    auth: Arc<Auth>,
     backups: crate::backup::Shared,
     updates: crate::update::Updates,
 }
@@ -63,23 +63,29 @@ async fn security(State(a): State<App>, req: Request, next: Next) -> Response {
     if host != Some(expected.as_str()) {
         return StatusCode::FORBIDDEN.into_response();
     }
+    let stats_request = req.method() == axum::http::Method::GET && req.uri().path() == "/api/stats";
     if req.uri().path().starts_with("/api/") {
         let token = req
             .headers()
             .get(header::AUTHORIZATION)
             .and_then(|v| v.to_str().ok())
             .and_then(|v| v.strip_prefix("Bearer "));
-        if !token.is_some_and(|s| bool::from(s.as_bytes().ct_eq(a.secret.as_bytes()))) {
-            return (StatusCode::UNAUTHORIZED, "Invalid dashboard token").into_response();
-        }
         if let Some(origin) = req.headers().get(header::ORIGIN) {
             if origin.to_str().ok() != Some(format!("http://{expected}").as_str()) {
                 return StatusCode::FORBIDDEN.into_response();
             }
         }
+        if !token.is_some_and(|s| a.auth.allows(s, stats_request)) {
+            return (StatusCode::UNAUTHORIZED, "Invalid dashboard token").into_response();
+        }
     }
     let _active = a.db.activity.read().await;
     let mut res = next.run(req).await;
+    if stats_request && res.status().is_success() {
+        let mut session = HeaderValue::from_str(a.auth.browser()).expect("ASCII session");
+        session.set_sensitive(true);
+        res.headers_mut().insert("x-ms-session", session);
+    }
     let h = res.headers_mut();
     h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     h.insert(
@@ -308,7 +314,7 @@ pub async fn serve(
     db: Db,
     cfg: Arc<Config>,
     statuses: Statuses,
-    secret: String,
+    auth: Auth,
     backups: crate::backup::Shared,
     mode: crate::access::Mode,
     updates: crate::update::Updates,
@@ -320,7 +326,7 @@ pub async fn serve(
         statuses,
         updates,
         backups,
-        secret: Arc::from(secret),
+        auth: Arc::new(auth),
     };
     let app = Router::new()
         .route(
@@ -343,6 +349,16 @@ pub async fn serve(
                     [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
                     include_str!("../web/app.js"),
                 )
+            }),
+        )
+        .route("/version", get(|| async { env!("CARGO_PKG_VERSION") }))
+        .route(
+            "/api/reload",
+            post(|State(a): State<App>| async move {
+                a.auth
+                    .ticket()
+                    .map(Json)
+                    .ok_or(StatusCode::TOO_MANY_REQUESTS)
             }),
         )
         .route("/api/stats", get(stats))
@@ -416,7 +432,7 @@ mod tests {
             cfg: Arc::new(toml::from_str("port=8787\nretention_days=7").unwrap()),
             statuses: Arc::new(tokio::sync::RwLock::new(vec![bot])),
             backups: Default::default(),
-            secret: Arc::from("test"),
+            auth: Arc::new(Auth::new("test".into(), &crate::session::random())),
             updates: Default::default(),
         };
         let response = export_json(State(app.clone()), Query(Filter::default()))
