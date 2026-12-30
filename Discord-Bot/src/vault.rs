@@ -31,7 +31,7 @@ pub fn register(input:&str)->Result<(String,Key)>{
     record.extend(seal(&key,"terminal",MARK)?);
     Ok((format!("v1:{}",hex::encode(record)),key))
 }
-fn verify(record:&str,input:&str)->Result<Option<Key>>{
+pub(crate) fn verify(record:&str,input:&str)->Result<Option<Key>>{
     let data=hex::decode(record.strip_prefix("v1:").context("Missing terminal verifier")?)?;
     ensure!(data.len()==64+MARK.len(),"Invalid terminal verifier");
     let key=derive(input,&data[..24])?;

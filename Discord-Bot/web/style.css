@@ -20,8 +20,8 @@ h1,h2{font-size:1.23rem;font-weight:650;letter-spacing:-.035em}
 #loginForm{margin-top:25px}#loginForm button{width:100%;margin-top:15px}
 p,footer,#page{color:var(--dim);font-size:.88rem}
 #notice{color:#ffdcac;text-align:center;padding:14px;overflow-wrap:anywhere}
-input,button{min-width:0;border:1px solid #3b405d;border-radius:10px;background:#24283d;color:var(--ink);padding:10px 14px;min-height:42px;font:600 14px system-ui}
-button{cursor:pointer;transition:background .16s}button:hover:enabled{background:#393d5a}
+input,button{min-width:0;border:1px solid var(--line);border-radius:10px;background:var(--chip);color:var(--ink);padding:10px 14px;min-height:42px;font:600 14px system-ui}
+button{cursor:pointer;transition:background .16s}button:hover:enabled{background:var(--hover)}
 button.primary{background:var(--lav);color:#211735;border-color:transparent}
 button.primary:hover{background:#dbcaff}
 button.danger{color:#ffbfc9;border-color:#743e57;background:#371e32}
@@ -74,3 +74,84 @@ footer{text-align:center;padding:28px}
 #update>div:first-child{flex:1 1 350px}
 #update h2{margin:6px 0}
 #update p{max-width:72ch}
+
+/* Dashboard views */
+:root{--panel:#161827;--field:#0e1020;--chip:#24283d;--hover:#272942;--accent:#c6afff;--on-accent:#181225}
+.tabs{display:flex;gap:8px;margin-top:23px;border-bottom:1px solid var(--line);overflow:auto}
+.tabs button{background:none;color:var(--dim);border:none;border-radius:0;border-bottom:3px solid transparent;white-space:nowrap}
+.tabs button[aria-pressed=true]{border-color:var(--accent);color:var(--ink)}
+select,textarea{font:inherit;border:1px solid var(--line);background:var(--field);padding:10px;min-height:42px;color:var(--ink);border-radius:9px;max-width:100%}
+select{display:block;margin-top:5px}
+textarea,pre{width:100%;font:13px/1.6 ui-monospace,monospace;overflow:auto;tab-size:2}
+textarea{resize:vertical}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:290px}
+summary{cursor:pointer;color:var(--lav)}
+button.primary,button.primary:hover{background:var(--accent);color:var(--on-accent)}
+button.primary:hover{filter:brightness(1.09)}
+#stream{max-height:68vh;overflow-anchor:none;scrollbar-color:var(--line) transparent}
+#stream th{position:sticky;top:0;z-index:1}
+.stamp .identityId{display:block;margin-top:5px;font-size:11px}
+mark{color:var(--on-accent);background:var(--accent);border-radius:2px}
+#pause[aria-pressed=true]{color:#ffc397;border-color:#a15f2c}
+#feedStatus{color:var(--mint)}
+.check{display:flex;align-items:center;gap:8px;min-height:42px}
+input[type=checkbox]{width:16px;min-height:16px;accent-color:var(--accent);margin:0}
+input[type=color]{width:76px;padding:5px;cursor:pointer}
+.filters{grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+@media(min-width:941px){.filters>label:first-child{grid-column:span 2}}
+.filters .actions{grid-column:3 / -1;grid-row:3;justify-content:flex-end}
+.dates{grid-column:span 2;display:flex;gap:12px;grid-row:3}
+.dates label{flex:1}
+input[type=date]{max-width:100%}
+h3{font-size:1rem;margin:22px 0 6px}
+.split{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.sub{display:block;color:var(--dim);font:13px/1.5 system-ui;margin-top:4px;overflow-wrap:anywhere}
+.fleet .sub{min-width:106px}
+.fleet .actions{flex-wrap:nowrap}
+.fleet button{padding:7px 11px;min-height:36px}
+.fleet .identityId{display:block;margin:5px 0}
+.storage{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:16px;margin:18px 0}
+.value{font-size:1.25rem;font-weight:600}
+#chart{max-height:390px;overflow:auto;margin:16px 0}
+.chartbar{display:grid;grid-template-columns:minmax(120px,26%) 1fr minmax(58px,10%);gap:14px;align-items:center;text-align:left;width:100%;background:none;border:none;padding:8px}
+.axis{overflow-wrap:anywhere;color:var(--dim);font-size:13px}
+.amount{text-align:right;font-variant-numeric:tabular-nums}
+progress{width:100%;height:13px;background:var(--field);accent-color:var(--accent);border:0;border-radius:6px;overflow:hidden}
+progress::-webkit-progress-bar{background:var(--field)}
+progress::-webkit-progress-value{background:var(--accent);border-radius:6px}
+progress::-moz-progress-bar{background:var(--accent)}
+#controlNote,#configNote,#alertNote{margin-top:10px;color:var(--mint)}
+[data-theme=black]{--panel:#000;--field:#080808;--line:#343434;--chip:#181818;--hover:#202020}
+[data-theme=light]{color-scheme:light;--panel:#fff;--field:#f5f6fc;--line:#d9deea;--ink:#171834;--dim:#535874;--lav:#584291;--mint:#007562;--chip:#edf0fa;--hover:#e6eafa}
+[data-theme=light] body{background:#f2f4fb}
+[data-theme=black] body{background:#000}
+:is([data-theme=light],[data-theme=black]) :is(header,.panel,article,#login,#update){background:var(--panel);box-shadow:none}
+:is([data-theme=light],[data-theme=black]) :is(th,input){background:var(--field);border-color:var(--line)}
+
+:is([data-theme=light],[data-theme=black]) :is(tr:hover,button:not(.primary,.danger):hover:enabled){background:var(--hover)}
+[data-theme=light] :is(.version,.status,.live){background:var(--chip)}
+[data-theme=light] :is(.archive td:not(.content),.identityId,label){color:var(--dim)}
+[data-theme=light] :is(#notice,#pause[aria-pressed=true]){color:#914800}
+[data-theme=light] input::placeholder{color:#676f83}
+@media(max-width:940px){
+.filters{grid-template-columns:1fr 1fr}
+.dates,.filters .actions{grid-row:auto;grid-column:span 2}
+.split{grid-template-columns:1fr;gap:0}
+}
+@media(max-width:600px){
+.tabs{gap:0;justify-content:space-between}.tabs button{font-size:12px;padding:9px 5px}
+.filters{grid-template-columns:repeat(2,minmax(0,1fr))}
+.dates{gap:6px}
+.filters input{padding:7px;font-size:13px}
+.fleet thead{display:none}
+.fleet,.fleet tbody,.fleet tr,.fleet td{display:block;max-width:none}
+.fleet tr{padding:14px 0;border-top:1px solid var(--line)}
+.fleet td{display:flex;align-items:start;flex-wrap:wrap;gap:6px;border:0;padding:6px 0}
+.fleet td:nth-child(3):before{content:"Latency"}
+.fleet td:nth-child(4):before{content:"Saved"}
+.fleet td:nth-child(5):before{content:"Reconnects"}
+.fleet td:nth-child(6):before{content:"Errors"}
+.fleet td:before{color:var(--dim)}
+.chartbar{grid-template-columns:105px 1fr 50px;gap:8px}
+.archive .stamp .identityId{margin:0}
+}

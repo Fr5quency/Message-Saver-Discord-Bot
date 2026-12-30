@@ -10,6 +10,7 @@ async function api(path, options = {}) {
   if (!r.ok) throw new Error(await r.text() || `HTTP ${r.status}`);
   return r;
 }
+let paused=false, revision=null, original=null, reportData=null, previousBots=new Map(), seenVersion='';
 let offeredVersion = '', preparing = false, connectedBots = '', missingNames = false;
 function showUpdate(update) {
   const {version, state} = update || {};
@@ -19,7 +20,8 @@ function showUpdate(update) {
   preparing = state === 'preparing' || state === 'installing';
   if (!visible) return;
   $('updateActions').hidden = preparing;
-  $('updateTitle').textContent = preparing ? 'Preparing Message Saver ' + version + 'V' : 'Message Saver ' + version + 'V is available';
+  $('installUpdate').textContent=version==='2.2.4'?'Retry rollback':'Update';
+  $('updateTitle').textContent = version==='2.2.4' && !preparing ? 'Recovery failed · retry 2.2.4V' : preparing ? 'Preparing Message Saver ' + version + 'V' : 'Message Saver ' + version + 'V is available';
   $('updateDetail').textContent = preparing
     ? 'The bot will finish saving and close when the update is ready. Start Message Saver again after installation.'
     : state === 'failed'
@@ -40,6 +42,10 @@ async function decideUpdate(action) {
 $('installUpdate').addEventListener('click',()=>decideUpdate('update'));
 $('ignoreUpdate').addEventListener('click',()=>decideUpdate('ignore'));
 function lock() {
+  paused=false; revision=null; original=null; reportData=null; previousBots.clear(); seenVersion='';
+  $('filters').reset(); $('config').value=''; $('saveConfig').disabled=true;
+  ['notes','chart','storage','configNote','controlNote','versions','checkNote','backupState','feedStatus','reportNote'].forEach(k=>$(k).replaceChildren());
+  switchView('archive'); feedLabel();
   showUpdate(null); connectedBots = ''; missingNames = false;
   generation++; searchGeneration++; token = ''; offset = 0; filters = {};
   clearInterval(timer); timer = null;
@@ -80,22 +86,40 @@ async function stats() {
   const data=await (await api('/api/stats')).json();
   if(g!==generation)return;
   showUpdate(data.update);
+  displayVersions(data.release);
+  desktopAlerts(data);
+  const b=data.backup;
+  if(b)$('backupState').textContent=b.state+(b.interval?' · Every '+b.interval+' h · Keep '+b.keep+' · Last backup '+when(b.last):'');
   const ready = data.bots.filter(b => b.id && b.state === 'Connected').map(b => b.id).join(',');
-  if (ready && ready !== connectedBots && missingNames) messages().catch(report);
+  if(!paused && !offset && ((revision!==null && revision!==data.revision) || (ready && ready!==connectedBots && missingNames))){
+    messages(true).catch(e=>{revision=-1;report(e);});
+  }
+  revision=data.revision;
   connectedBots = ready;
   $('count').textContent=data.count; $('botCount').textContent=data.bots.length;
   $('retention').textContent=data.retention_days; $('channels').textContent=data.archive_all_servers ? 'All servers' : `${data.channels} opt-in channel${data.channels===1?'':'s'}`;
   $('bots').replaceChildren();
-  data.bots.forEach(b=>row($('bots'),[identityCell(`${b.name} (#${b.slot})`,b.id),label(b.state,'status'+(b.state==='Connected'?' online':'')),b.saved_this_run,b.errors]));
+  data.bots.forEach(bot=>botRow(bot,data.time));
 }
 function params(paged=true) { return new URLSearchParams({...filters,...(paged?{offset:String(offset)}:{})}); }
-async function messages() {
+async function messages(live=false) {
   const g=generation, s=++searchGeneration;
   const data=await (await api(`/api/messages?${params()}`)).json();
-  if(g!==generation||s!==searchGeneration)return;
+  if(g!==generation||s!==searchGeneration||(live&&paused))return;
+  const top=$('stream').scrollTop, first=$('messages').firstElementChild;
+  const anchor=live&&!$('follow').checked&&first?first.dataset.id:null;
   $('messages').replaceChildren();
   missingNames = data.rows.some(m => !m.author_name || !m.bot_name);
-  data.rows.forEach(m=>row($('messages'),[new Date(m.created*1000).toISOString().slice(0,19).replace('T',' '),locationCell(m),identityCell(m.author_name,m.author),m.content,identityCell(m.bot_name,m.bot)],3));
+  data.rows.forEach(m=>{
+    const date=new Date(m.created*1000).toISOString().slice(0,19).replace('T',' ');
+    const time=label(date,'stamp');
+    time.append(label('ID: '+(m.id||'—'),'identityId'));
+    row($('messages'),[time,locationCell(m),identityCell(m.author_name,m.author),highlight(m.content,filters.q),identityCell(m.bot_name,m.bot)],3);
+    $('messages').lastElementChild.dataset.id=m.id;
+  });
+  const old=anchor&&Array.from($('messages').children).find(r=>r.dataset.id===anchor);
+  $('stream').scrollTop=live&&!$('follow').checked ? top+(old?old.offsetTop-$('messages').firstElementChild.offsetTop:0) : 0;
+  feedLabel();
   if(!data.rows.length)row($('messages'),['No matching records','','','','']);
   $('page').textContent=`Page ${Math.floor(offset/50)+1}`;
   $('prev').disabled=offset===0; $('next').disabled=!data.more||offset>=100000;
@@ -113,7 +137,15 @@ $('loginForm').addEventListener('submit',async e=>{
   catch(e){report(e);}
 });
 $('logout').addEventListener('click',lock);
-$('filters').addEventListener('submit',e=>{e.preventDefault(); filters=Object.fromEntries(['q','guild','channel','bot'].map(k=>[k,$(k).value.trim()])); offset=0; messages().catch(report);});
+$('filters').addEventListener('submit',e=>{
+  e.preventDefault();
+  const f=Object.fromEntries(['q','guild','channel','bot','message','username'].map(k=>[k,$(k).value.trim()]));
+  f.author=$('authorId').value.trim();
+  if($('start').value) f.start=$('start').valueAsNumber/1000;
+  if($('end').value) f.end=$('end').valueAsNumber/1000+86400;
+  if(f.end && f.start>=f.end){notify('Choose an end date on or after the start date.');return;}
+  notify(''); filters=f; offset=0; messages().catch(report);
+});
 $('clearFilters').addEventListener('click',()=>{ $('filters').reset(); filters={}; offset=0; messages().catch(report); });
 $('prev').addEventListener('click',()=>{offset=Math.max(0,offset-50);messages().catch(report);});
 $('next').addEventListener('click',()=>{offset+=50;messages().catch(report);});
@@ -126,3 +158,191 @@ $('purgeForm').addEventListener('submit',async e=>{
   e.preventDefault(); const author=$('author').value.trim(); if(!confirm('Delete this author’s messages and stop saving their posts across all servers?'))return;
   try {const g=generation;const result=await (await api('/api/purge',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({author})})).json();if(g!==generation)return; $('author').value=''; offset=0; notify(`Removed ${result.removed} records.`); await Promise.all([messages(),stats()]);}catch(e){report(e);}
 });
+
+const postJSON=(path,data)=>api(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
+const when=t=>t?new Date(t*1000).toLocaleString():'—';
+function feedLabel(){
+  $('pause').textContent=paused?'Resume live':'Pause live';
+  $('pause').setAttribute('aria-pressed',String(paused));
+  $('feedStatus').textContent=paused?'Live view paused · Recording continues':offset?'Older messages · Return to page 1 for live updates':'Live · Newest first · Updates every 5 seconds';
+}
+$('pause').onclick=()=>{
+  paused=!paused;feedLabel();
+  if(!paused){offset=0;messages().catch(report);}
+};
+function highlight(content,query){
+  if(!query)return document.createTextNode(content);
+  const fragment=document.createDocumentFragment();
+  const pattern=new RegExp(query.replace(/[.*+?^$%{}()|[\]\\]/g,'\\$&'),'gi');
+  let from=0;
+  for(const match of content.matchAll(pattern)){
+    const mark=document.createElement('mark');
+    mark.textContent=match[0];fragment.append(content.slice(from,match.index),mark);
+    from=match.index+match[0].length;
+  }
+  fragment.append(content.slice(from));return fragment;
+}
+function switchView(view){
+  document.querySelectorAll('[data-view]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.view===view)));
+  document.querySelectorAll('.view').forEach(el=>el.hidden=el.id!==view);
+  if(view==='activity')loadReport().catch(report);
+  if(view==='settings'&&original===null)loadConfig().catch(report);
+}
+document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>switchView(b.dataset.view));
+function uptime(seconds){
+  const n=Math.max(0,seconds);
+  return Math.floor(n/3600)+'h '+Math.floor(n%3600/60)+'m '+n%60+'s';
+}
+function botRow(b,time){
+  const state=label(b.state,'status'+(b.state==='Connected'?' online':''));
+  const status=document.createDocumentFragment();status.append(state);
+  if(b.since)status.append(label(uptime(time-b.since),'sub'));
+  const notes=label(b.errors,'issues');
+  if(b.last_error)notes.append(label('Last error · '+b.last_error,'sub'));
+  for(const item of b.diagnostics||[])notes.append(label(item,'sub'));
+  const actions=document.createElement('div');actions.className='actions';
+  const stopped=b.state==='Stopped';
+  for(const action of stopped?['start']:['restart','stop']){
+    const btn=document.createElement('button');
+    btn.textContent=action[0].toUpperCase()+action.slice(1);
+    btn.disabled=b.state==='Stopping';
+    btn.onclick=async()=>{
+      if(action!=='start'&&!confirm(btn.textContent+' bot #'+b.slot+'? Messages sent while disconnected may be missed.'))return;
+      btn.disabled=true;
+      const g=generation;
+      try{
+        await postJSON('/api/bot',{slot:b.slot,action});
+        if(g!==generation)return;
+        $('controlNote').textContent='Bot #'+b.slot+' · '+action+' requested';
+        await stats();
+      }catch(e){btn.disabled=false;report(e);}
+    };
+    actions.append(btn);
+  }
+  row($('bots'),[identityCell(b.name+' (#'+b.slot+')',b.id),status,b.latency_ms==null?'—':b.latency_ms+' ms',b.saved_this_run,b.reconnects||0,notes,actions]);
+}
+function displayVersions(r){
+  if(!r)return;
+  const d=r.details;
+  $('versions').textContent='Installed '+r.current+' · Latest '+(d.latest||'—');
+  $('notes').textContent=d.notes||'No changelog available.';
+  $('checkNote').textContent=!r.installed?'Run the installed app to update.':d.checking?'Checking GitHub…':d.failed?'Check failed. Automatic checks will retry.':'Last checked '+when(d.checked);
+  $('check').disabled=!r.installed||d.checking||preparing;
+  $('rollback').disabled=!r.installed||preparing;
+}
+$('check').onclick=async()=>{
+  $('check').disabled=true;
+  try{const g=generation;const result=await (await postJSON('/api/check',{})).json();if(g===generation)displayVersions(result);}
+  catch(e){$('check').disabled=false;report(e);}
+};
+$('rollback').onclick=async()=>{
+  if(!confirm('Reinstall 2.2.4V and close all bots? Keep a private backup first. Your current settings, archive and logs will stay in place. Scheduled backups will stop.'))return;
+  try{const g=generation;const result=await (await postJSON('/api/update',{action:'rollback',version:'2.2.4'})).json();if(g===generation)showUpdate(result);}
+  catch(e){report(e);}
+};
+async function loadConfig(){
+  const g=generation;
+  const result=await (await api('/api/settings')).json();
+  if(g!==generation)return;
+  original=result.text;$('config').value=original;$('saveConfig').disabled=false;
+  $('configNote').textContent='Editing config.toml · Restart required after saving';
+}
+$('reloadConfig').onclick=()=>{if(confirm('Discard unsaved changes and reload config.toml?'))loadConfig().catch(report);};
+$('saveConfig').onclick=async()=>{
+  if(original===null||!confirm('Save config.toml? After restart, retention and channel changes can delete archived messages or expand recording. Confirm that recording is authorized.'))return;
+  const g=generation,text=$('config').value;
+  $('saveConfig').disabled=true;
+  try{
+    await postJSON('/api/settings',{original,text,confirmed:true});
+    if(g===generation){original=text;$('configNote').textContent='Saved. Restart Message Saver to apply changes.';}
+  }catch(e){if(g===generation)$('configNote').textContent=e.message;}
+  finally{if(g===generation)$('saveConfig').disabled=false;}
+};
+const formatBytes=n=>{
+  if(n==null)return 'Unavailable';
+  const units=['B','KiB','MiB','GiB','TiB'];let i=0;
+  while(n>=1024&&i<4){n/=1024;i++;}
+  return n.toFixed(i?1:0)+' '+units[i];
+};
+async function loadReport(){
+  const g=generation;
+  $('reportNote').textContent='Loading…';
+  const r=await (await api('/api/insights')).json();
+  if(g!==generation)return;
+  reportData=r;drawChart();
+  $('storage').replaceChildren();
+  for(const [key,title] of Object.entries({database:'Database',logs:'Protected logs',backups:'Backups',available:'Disk free',estimate:'More messages · est.'})){
+    const item=document.createElement('div');
+    item.append(label(title,'sub'),label(key==='estimate'?(r.estimate?.toLocaleString()||'—'):formatBytes(r[key]),'value'));
+    $('storage').append(item);
+  }
+}
+function drawChart(){
+  if(!reportData)return;
+  const group=$('group').value,entries=reportData[group];
+  $('chart').replaceChildren();
+  $('reportNote').textContent=entries.length?entries.reduce((n,e)=>n+e[1],0).toLocaleString()+' messages · Active groups only':'No messages for this period.';
+  const peak=entries.reduce((n,e)=>Math.max(n,e[1]),1);
+  for(const [title,count] of entries){
+    const bar=document.createElement('button');bar.className='chartbar';
+    const meter=document.createElement('progress');meter.max=peak;meter.value=count;
+    bar.append(label(title,'axis'),meter,label(count.toLocaleString(),'amount'));
+    bar.onclick=()=>{
+      $('filters').reset();filters={};
+      if(group==='hour'||group==='day'){
+        const start=Date.parse(title.replace(' ','T')+(group==='day'?'T00:00':'')+'Z')/1000;
+        $('start').value=$('end').value=title.slice(0,10);
+        filters={start,end:start+(group==='hour'?3600:86400)};
+      }else{
+        const field=group==='server'?'guild':'channel';
+        const id=title.split(' · ').pop();
+        filters[field]=$(field).value=id;
+      }
+      offset=0;switchView('archive'); messages().catch(report);
+    };
+    $('chart').append(bar);
+  }
+}
+$('refreshReport').onclick=()=>loadReport().catch(report);
+$('group').onchange=drawChart;
+function preference(key,value){
+  try{if(value===undefined)return localStorage.getItem('ms-'+key);localStorage.setItem('ms-'+key,value);}catch{}
+}
+function paint(){
+  const root=document.documentElement;
+  root.dataset.theme=$('theme').value;
+  const accent=$('accent').value;
+  root.style.setProperty('--accent',accent);
+  const [r,g,b]=accent.slice(1).match(/../g).map(x=>parseInt(x,16)/255).map(v=>v<=0.04045?v/12.92:((v+0.055)/1.055)**2.4);
+  root.style.setProperty('--on-accent',.2126*r+.7152*g+.0722*b>.179?'#080915':'#fff');
+  preference('theme',$('theme').value);preference('accent',accent);
+}
+$('theme').value=preference('theme')||'dark';
+$('accent').value=preference('accent')||'#c6afff';
+$('theme').onchange=$('accent').oninput=paint;
+$('resetAccent').onclick=()=>{$('accent').value='#c6afff';paint();};
+paint();
+function alertsEnabled(){return preference('alerts')==='on'&&'Notification' in window&&Notification.permission==='granted';}
+function alertButton(){$('alerts').textContent=alertsEnabled()?'Disable browser alerts':'Enable browser alerts';}
+$('alerts').onclick=async()=>{
+  try{
+    const enable=!alertsEnabled();
+    if(enable&&(!('Notification' in window)||await Notification.requestPermission()!=='granted'))throw Error('Allow notifications in browser settings or enable native alerts.');
+    preference('alerts',enable?'on':'off');alertButton();$('alertNote').textContent='';
+  }catch(e){$('alertNote').textContent=e.message;}
+};
+alertButton();
+function desktopAlerts(data){
+  const send=body=>{
+    if(alertsEnabled())try{new Notification('Message Saver',{body});}catch{$('alertNote').textContent='Browser notifications unavailable. Try native alerts.';}
+  };
+  for(const b of data.bots){
+    const prev=previousBots.get(b.slot);
+    if(prev?.state==='Connected'&&b.state!=='Connected')send('Bot #'+b.slot+' disconnected');
+    if(prev&&b.state==='Connected'&&(b.reconnects>prev.reconnects||(prev.state!=='Connected'&&b.reconnects>0)))send('Bot #'+b.slot+' reconnected');
+    previousBots.set(b.slot,b);
+  }
+  if(data.update?.state==='available'&&data.update.version!==seenVersion){
+    seenVersion=data.update.version;send('Message Saver '+seenVersion+'V is available');
+  }
+}

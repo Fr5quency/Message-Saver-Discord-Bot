@@ -26,6 +26,8 @@ const ASSET: &str = "setup-termux.sh";
 #[derive(Deserialize)]
 struct Release {
     tag_name: String,
+    #[serde(default)]
+    body: Option<String>,
     draft: bool,
     prerelease: bool,
     assets: Vec<Asset>,
@@ -115,6 +117,49 @@ async fn prepare(client: &Client, offer: &Offer) -> Result<Prepared> {
     tokio::task::spawn_blocking(move || Prepared::stage(&version, &bytes)).await?
 }
 
+// Recovery target for 2.3. Only these two already published, verified
+// installers are accepted. No URLs, hashes or paths are supplied by the UI.
+const PREVIOUS: &str = "2.2.4";
+fn previous() -> Offer {
+    #[cfg(windows)]
+    let (size, hash) = (
+        6443370,
+        "c04a4d78cf6fec8ee587c30979f153700f8459b120d78c6f02e0d40d8d5af88a",
+    );
+    #[cfg(not(windows))]
+    let (size, hash) = (
+        3256,
+        "e5dc5382e77841d014a653b461bdee2dc7cf61abdb503ff2c2b81b6f04676592",
+    );
+    Offer {
+        tag: format!("MessageSaver{PREVIOUS}V"),
+        version: PREVIOUS.into(),
+        size,
+        hash: hash.into(),
+    }
+}
+pub async fn rollback() -> Result<()> {
+    ensure!(Prepared::installed(), "Run from the installation folder");
+    println!("Reinstalling 2.2.4V. Existing settings and archives will stay in place.");
+    let client = Client::builder()
+        .https_only(true)
+        .user_agent("MessageSaver/2.3")
+        .build()?;
+    prepare(&client, &previous()).await?.apply()?;
+    println!("Reopen Message Saver to resume.");
+    Ok(())
+}
+#[derive(Default, Clone, Serialize)]
+struct ReleaseInfo {
+    latest: String,
+    notes: String,
+    checked: i64,
+    checking: bool,
+    failed: bool,
+    #[serde(skip)]
+    requested: i64,
+}
+
 #[derive(Clone, Default, Serialize)]
 pub struct Notice {
     version: String,
@@ -124,8 +169,45 @@ pub struct Notice {
 pub struct Updates {
     notice: Arc<Mutex<Notice>>,
     changed: Arc<Notify>,
+    manual: Arc<Notify>,
+    info: Arc<Mutex<ReleaseInfo>>,
 }
 impl Updates {
+    pub fn info(&self) -> serde_json::Value {
+        serde_json::json!({"current":CURRENT,"previous":PREVIOUS,"installed":Prepared::installed(),"details":self.info.lock().unwrap().clone()})
+    }
+    pub fn check(&self) -> bool {
+        let mut info = self.info.lock().unwrap();
+        let now = crate::database::now();
+        if !Prepared::installed() || info.checking || now - info.requested < 60 {
+            return false;
+        }
+        info.requested = now;
+        info.checking = true;
+        self.manual.notify_one();
+        true
+    }
+    fn record(&self, body: Option<&[u8]>) {
+        let mut info = self.info.lock().unwrap();
+        info.checked = crate::database::now();
+        info.checking = false;
+        info.failed = true;
+        if let Some(release) = body.and_then(|b| serde_json::from_slice::<Release>(b).ok()) {
+            if !release.draft && !release.prerelease {
+                info.latest = release
+                    .tag_name
+                    .trim_start_matches("MessageSaver")
+                    .to_owned();
+                info.notes = release
+                    .body
+                    .unwrap_or_default()
+                    .chars()
+                    .take(24000)
+                    .collect();
+                info.failed = false;
+            }
+        }
+    }
     pub fn status(&self) -> Notice {
         self.notice.lock().unwrap().clone()
     }
@@ -139,6 +221,18 @@ impl Updates {
 
     pub fn decide(&self, version: &str, action: &str) -> bool {
         let mut n = self.notice.lock().unwrap();
+        if action == "rollback"
+            && version == PREVIOUS
+            && Prepared::installed()
+            && !matches!(n.state, "preparing" | "installing")
+        {
+            *n = Notice {
+                version: PREVIOUS.into(),
+                state: "preparing",
+            };
+            self.changed.notify_one();
+            return true;
+        }
         if n.version != version || !matches!(n.state, "available" | "failed") {
             return false;
         }
@@ -162,8 +256,9 @@ impl Updates {
         };
         self.watch_with(access, &client, CHECK_PERIOD, || async {
             let url = format!("https://api.github.com/repos/{REPO}/releases/latest");
-            let body = get(&client, url, 2 * 1024 * 1024, 15).await.ok()?;
-            parse_release(&body)
+            let body = get(&client, url, 2 * 1024 * 1024, 15).await.ok();
+            self.record(body.as_deref());
+            parse_release(&body?)
         })
         .await
     }
@@ -180,6 +275,7 @@ impl Updates {
         let mut offer: Option<Offer> = None;
         loop {
             tokio::select! {
+                _=self.manual.notified()=>timer.reset_immediately(),
                 _=timer.tick()=>{
                     let Some(next)=poll().await else {continue};
                     // A decision can arrive while GitHub is responding. Check and
@@ -194,7 +290,10 @@ impl Updates {
                 }
                 _=self.changed.notified()=>{
                     if self.status().state!="preparing" {continue}
-                    let Some(next)=&offer else {continue};
+                    let recovery=previous();
+                    let next=if self.status().version==PREVIOUS {&recovery} else {
+                        let Some(next)=&offer else {continue};next
+                    };
                     if access.mode.files() { println!("Preparing the verified update. Saving continues during download and setup."); }
                     match prepare(client,next).await {
                         Ok(staged)=>{
@@ -231,6 +330,9 @@ pub fn windows_prompt(updates: Updates, version: String) {
 }
 
 impl Notice {
+    pub fn phase(&self) -> &'static str {
+        self.state
+    }
     pub fn offered(&self) -> Option<&str> {
         matches!(self.state, "available" | "failed").then_some(&self.version)
     }
@@ -292,6 +394,18 @@ mod tests {
         }
     }
 
+    #[test]
+    fn release_details_and_recovery_target() {
+        let u = Updates::default();
+        let mut r = sample();
+        r["body"] = json!("notes");
+        u.record(Some(r.to_string().as_bytes()));
+        assert_eq!(u.info()["details"]["notes"], "notes");
+        u.record(None);
+        assert_eq!(u.info()["details"]["failed"], true);
+        assert!(!u.decide("1.0.0", "rollback"));
+        assert!(verify(&previous(), b"wrong").is_err());
+    }
     #[test]
     fn only_newer_official_format_stable_versions() {
         let mut r = sample();

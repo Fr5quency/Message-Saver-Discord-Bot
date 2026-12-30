@@ -54,7 +54,7 @@ jobs:
           test -x "$dest/start-bot.sh"
           cmp Discord-Bot/config.example.toml "$dest/config.toml"
           grep -qx '# preserve test' "$dest/.env"
-          test "$(bash "$dest/start-bot.sh" --version)" = "2.2.4"
+          test "$(bash "$dest/start-bot.sh" --version)" = "2.3.0"
           if bash "$dest/start-bot.sh" <<< 2 2>startup.log; then exit 1; fi
           grep -q 'DISCORD_BOT_TOKENS' startup.log
       - name: Build Windows installer
@@ -84,6 +84,30 @@ jobs:
             export MS_TEST_INSTALLER="$PWD/../setup-termux.sh"
           fi
           cargo test --locked update::install::tests::upgrade_running_copy -- --ignored --exact --nocapture
+      - name: Verify rollback to the published 2.2.4V installer
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            cd "$RUNNER_TEMP/MessageSaverV2"
+            exe=./discord_client.exe
+          else
+            cd "$RUNNER_TEMP/test-home/.local/share/message-saver-bot"
+            exe=./discord_client
+          fi
+          test "$("$exe" --version)" = 2.3.0
+          echo 'DISCORD_BOT_TOKENS=synthetic' > .env
+          echo 'BACKUP_KEEP=9' >> .env
+          printf 'port=9234\nretention_days=5\n' >config.toml
+          mkdir -p Logs data/backups
+          echo test >Logs/keep
+          echo test >data/backups/keep
+          "$exe" --rollback
+          test "$("$exe" --version)" = 2.2.4
+          grep -q 'BACKUP_KEEP=9' .env
+          grep -q 'port=9234' config.toml
+          grep -q test Logs/keep
+          grep -q test data/backups/keep
       - name: Upload Windows installer
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4

@@ -96,7 +96,12 @@ fn command(exe: impl AsRef<std::ffi::OsStr>, dir: &Path) -> Command {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    for key in ["DISCORD_BOT_TOKENS", "TERMINAL_TOKEN", "DASHBOARD_TOKEN"] {
+    for key in [
+        "DISCORD_BOT_TOKENS",
+        "TERMINAL_TOKEN",
+        "DASHBOARD_TOKEN",
+        "BACKUP_PASSWORD",
+    ] {
         cmd.env_remove(key);
     }
     #[cfg(windows)]

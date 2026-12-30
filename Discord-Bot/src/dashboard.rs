@@ -1,6 +1,17 @@
-use crate::{bot::Statuses, config::{valid_id,Config}, database::{now,Db,Filter}};
+use crate::{
+    bot::Statuses,
+    config::{valid_id, Config},
+    database::{now, Db, Filter},
+};
 use anyhow::Result;
-use axum::{extract::{Query,State,Request}, http::{header,HeaderMap,HeaderValue,StatusCode}, middleware::{self,Next}, response::{Html,IntoResponse,Response}, routing::{get,post}, Json,Router};
+use axum::{
+    extract::{Query, Request, State},
+    http::{header, HeaderMap, HeaderValue, StatusCode},
+    middleware::{self, Next},
+    response::{Html, IntoResponse, Response},
+    routing::{get, post},
+    Json, Router,
+};
 use serde::Deserialize;
 use serde_json::json;
 use std::sync::Arc;
@@ -12,122 +23,356 @@ struct App {
     cfg: Arc<Config>,
     statuses: Statuses,
     secret: Arc<str>,
+    backups: crate::backup::Shared,
     updates: crate::update::Updates,
 }
-type ApiResult = std::result::Result<Response,(StatusCode,&'static str)>;
-fn internal(_: anyhow::Error) -> (StatusCode,&'static str) {
+type ApiResult = std::result::Result<Response, (StatusCode, &'static str)>;
+fn internal(_: anyhow::Error) -> (StatusCode, &'static str) {
     eprintln!("Dashboard database operation failed");
-    (StatusCode::INTERNAL_SERVER_ERROR,"Database operation failed")
+    (
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "Database operation failed",
+    )
 }
-fn cutoff(a: &App) -> i64 { now()-i64::from(a.cfg.retention_days)*86400 }
-fn validate(f: &Filter) -> std::result::Result<(),(StatusCode,&'static str)> {
-    if f.q.len()>256 || f.offset>100_000 || [&f.guild,&f.channel,&f.bot].iter().any(|s| !s.is_empty() && !valid_id(s)) {
-        return Err((StatusCode::BAD_REQUEST,"Invalid search filter"));
+fn cutoff(a: &App) -> i64 {
+    now() - i64::from(a.cfg.retention_days) * 86400
+}
+fn validate(f: &Filter) -> std::result::Result<(), (StatusCode, &'static str)> {
+    if f.q.len() > 256
+        || f.username.len() > 128
+        || f.start < 0
+        || f.end < 0
+        || (f.end > 0 && f.end <= f.start)
+        || f.offset > 100_000
+        || (f.guild != "DM" && !f.guild.is_empty() && !valid_id(&f.guild))
+        || [&f.channel, &f.bot, &f.message, &f.author]
+            .iter()
+            .any(|s| !s.is_empty() && !valid_id(s))
+    {
+        return Err((StatusCode::BAD_REQUEST, "Invalid search filter"));
     }
     Ok(())
 }
 async fn security(State(a): State<App>, req: Request, next: Next) -> Response {
     // Enforce the expected Host to defend against DNS rebinding. No CORS.
-    let host = req.headers().get(header::HOST).and_then(|v|v.to_str().ok());
-    let expected = format!("127.0.0.1:{}",a.cfg.port);
-    if host != Some(expected.as_str()) { return StatusCode::FORBIDDEN.into_response(); }
+    let host = req
+        .headers()
+        .get(header::HOST)
+        .and_then(|v| v.to_str().ok());
+    let expected = format!("127.0.0.1:{}", a.cfg.port);
+    if host != Some(expected.as_str()) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
     if req.uri().path().starts_with("/api/") {
-        let token = req.headers().get(header::AUTHORIZATION).and_then(|v|v.to_str().ok()).and_then(|v|v.strip_prefix("Bearer "));
+        let token = req
+            .headers()
+            .get(header::AUTHORIZATION)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.strip_prefix("Bearer "));
         if !token.is_some_and(|s| bool::from(s.as_bytes().ct_eq(a.secret.as_bytes()))) {
-            return (StatusCode::UNAUTHORIZED,"Invalid dashboard token").into_response();
+            return (StatusCode::UNAUTHORIZED, "Invalid dashboard token").into_response();
         }
         if let Some(origin) = req.headers().get(header::ORIGIN) {
-            if origin.to_str().ok() != Some(format!("http://{expected}").as_str()) { return StatusCode::FORBIDDEN.into_response(); }
+            if origin.to_str().ok() != Some(format!("http://{expected}").as_str()) {
+                return StatusCode::FORBIDDEN.into_response();
+            }
         }
     }
-    let _active=a.db.activity.read().await;
+    let _active = a.db.activity.read().await;
     let mut res = next.run(req).await;
     let h = res.headers_mut();
-    h.insert(header::CACHE_CONTROL,HeaderValue::from_static("no-store"));
-    h.insert(header::X_CONTENT_TYPE_OPTIONS,HeaderValue::from_static("nosniff"));
-    h.insert(header::X_FRAME_OPTIONS,HeaderValue::from_static("DENY"));
+    h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    h.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    h.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
     h.insert(header::CONTENT_SECURITY_POLICY,HeaderValue::from_static("default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"));
-    h.insert(header::REFERRER_POLICY,HeaderValue::from_static("no-referrer"));
+    h.insert(
+        header::REFERRER_POLICY,
+        HeaderValue::from_static("no-referrer"),
+    );
     res
 }
 async fn stats(State(a): State<App>) -> ApiResult {
     let count = a.db.count(cutoff(&a)).await.map_err(internal)?;
     let bots = a.statuses.read().await.clone();
-    Ok(Json(json!({"update":a.updates.status(),"count":count,"bots":bots,"retention_days":a.cfg.retention_days,"channels":a.cfg.channels.len(),"archive_all_servers":a.cfg.archive_all_servers})).into_response())
+    let revision = a.db.revision().await.map_err(internal)?;
+    let backup = a.backups.lock().unwrap().clone();
+    Ok(Json(json!({"backup":backup,"time":now(),"revision":revision,"release":a.updates.info(),"update":a.updates.status(),"count":count,"bots":bots,"retention_days":a.cfg.retention_days,"channels":a.cfg.channels.len(),"archive_all_servers":a.cfg.archive_all_servers})).into_response())
 }
-async fn messages(State(a): State<App>,Query(f): Query<Filter>) -> ApiResult {
+async fn messages(State(a): State<App>, Query(f): Query<Filter>) -> ApiResult {
     validate(&f)?;
-    let mut rows = a.db.list(f,51,cutoff(&a)).await.map_err(internal)?;
-    let more = rows.len()>50;
+    let mut rows = a.db.list(f, 51, cutoff(&a)).await.map_err(internal)?;
+    let more = rows.len() > 50;
     rows.truncate(50);
     crate::names::from_discord(&a.statuses, &mut rows).await;
     Ok(Json(json!({"rows":rows,"more":more})).into_response())
 }
 #[derive(Deserialize)]
-struct Purge { author: String }
+struct Purge {
+    author: String,
+}
 async fn purge(State(a): State<App>, Json(p): Json<Purge>) -> ApiResult {
-    if !valid_id(&p.author) {return Err((StatusCode::BAD_REQUEST,"Invalid author ID"));}
+    if !valid_id(&p.author) {
+        return Err((StatusCode::BAD_REQUEST, "Invalid author ID"));
+    }
     let removed = a.db.purge_author(p.author).await.map_err(internal)?;
     Ok(Json(json!({"removed":removed})).into_response())
 }
 // Spreadsheet formula injection protection: prefix all user-controlled cells.
-fn safe_cell(s: &str) -> String { format!("'{s}") }
-async fn export_json(State(a): State<App>,Query(mut f): Query<Filter>) -> ApiResult {
-    validate(&f)?; f.offset=0;
-    let mut rows = a.db.list(f,10001,cutoff(&a)).await.map_err(internal)?;
-    if rows.len()>10000 {return Err((StatusCode::PAYLOAD_TOO_LARGE,"Narrow your filters to at most 10000 rows"));}
-    crate::names::from_discord(&a.statuses, &mut rows).await;
-    let mut body=tokio::task::spawn_blocking(move || serde_json::to_vec_pretty(&rows))
-        .await.map_err(|e|internal(e.into()))?.map_err(|e|internal(e.into()))?;
-    body.push(b'\n');
-    let mut h=HeaderMap::new();
-    h.insert(header::CONTENT_TYPE,HeaderValue::from_static("application/json; charset=utf-8"));
-    h.insert(header::CONTENT_DISPOSITION,HeaderValue::from_static("attachment; filename=archive.json"));
-    Ok((h,body).into_response())
+fn safe_cell(s: &str) -> String {
+    format!("'{s}")
 }
-async fn export_csv(State(a): State<App>,Query(mut f): Query<Filter>) -> ApiResult {
-    validate(&f)?; f.offset=0;
-    let rows = a.db.list(f,10001,cutoff(&a)).await.map_err(internal)?;
-    if rows.len()>10000 {return Err((StatusCode::PAYLOAD_TOO_LARGE,"Narrow your filters to at most 10000 rows"));}
-    let body=tokio::task::spawn_blocking(move || -> Result<Vec<u8>> {
-        let mut w=csv::Writer::from_writer(Vec::new());
-        w.write_record(["id","guild","channel","author","content","created_unix","edited_unix","bot"])?;
-        for r in rows {w.write_record([safe_cell(&r.id),safe_cell(&r.guild),safe_cell(&r.channel),safe_cell(&r.author),safe_cell(&r.content),r.created.to_string(),r.edited.to_string(),safe_cell(&r.bot)])?;}
+async fn export_json(State(a): State<App>, Query(mut f): Query<Filter>) -> ApiResult {
+    validate(&f)?;
+    f.offset = 0;
+    let mut rows = a.db.list(f, 10001, cutoff(&a)).await.map_err(internal)?;
+    if rows.len() > 10000 {
+        return Err((
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "Narrow your filters to at most 10000 rows",
+        ));
+    }
+    crate::names::from_discord(&a.statuses, &mut rows).await;
+    let mut body = tokio::task::spawn_blocking(move || serde_json::to_vec_pretty(&rows))
+        .await
+        .map_err(|e| internal(e.into()))?
+        .map_err(|e| internal(e.into()))?;
+    body.push(b'\n');
+    let mut h = HeaderMap::new();
+    h.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/json; charset=utf-8"),
+    );
+    h.insert(
+        header::CONTENT_DISPOSITION,
+        HeaderValue::from_static("attachment; filename=archive.json"),
+    );
+    Ok((h, body).into_response())
+}
+async fn export_csv(State(a): State<App>, Query(mut f): Query<Filter>) -> ApiResult {
+    validate(&f)?;
+    f.offset = 0;
+    let rows = a.db.list(f, 10001, cutoff(&a)).await.map_err(internal)?;
+    if rows.len() > 10000 {
+        return Err((
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "Narrow your filters to at most 10000 rows",
+        ));
+    }
+    let body = tokio::task::spawn_blocking(move || -> Result<Vec<u8>> {
+        let mut w = csv::Writer::from_writer(Vec::new());
+        w.write_record([
+            "id",
+            "guild",
+            "channel",
+            "author",
+            "content",
+            "created_unix",
+            "edited_unix",
+            "bot",
+        ])?;
+        for r in rows {
+            w.write_record([
+                safe_cell(&r.id),
+                safe_cell(&r.guild),
+                safe_cell(&r.channel),
+                safe_cell(&r.author),
+                safe_cell(&r.content),
+                r.created.to_string(),
+                r.edited.to_string(),
+                safe_cell(&r.bot),
+            ])?;
+        }
         Ok(w.into_inner()?)
-    }).await.map_err(|e|internal(e.into()))?.map_err(internal)?;
-    Ok(([(header::CONTENT_TYPE,"text/csv; charset=utf-8"),(header::CONTENT_DISPOSITION,"attachment; filename=archive.csv")],body).into_response())
+    })
+    .await
+    .map_err(|e| internal(e.into()))?
+    .map_err(internal)?;
+    Ok((
+        [
+            (header::CONTENT_TYPE, "text/csv; charset=utf-8"),
+            (
+                header::CONTENT_DISPOSITION,
+                "attachment; filename=archive.csv",
+            ),
+        ],
+        body,
+    )
+        .into_response())
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Decision { version:String, action:String }
-async fn decide(State(a): State<App>,Json(d):Json<Decision>) -> ApiResult {
-    if !a.updates.decide(&d.version,&d.action) {
-        return Err((StatusCode::CONFLICT,"Update offer changed. Refresh and try again."));
+struct Decision {
+    version: String,
+    action: String,
+}
+async fn decide(State(a): State<App>, Json(d): Json<Decision>) -> ApiResult {
+    if !a.updates.decide(&d.version, &d.action) {
+        return Err((
+            StatusCode::CONFLICT,
+            "Update offer changed. Refresh and try again.",
+        ));
     }
     Ok(Json(a.updates.status()).into_response())
 }
-pub async fn serve(db: Db,cfg: Arc<Config>,statuses: Statuses,secret: String,mode: crate::access::Mode,updates:crate::update::Updates) -> Result<()> {
-    let listener=tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST,cfg.port)).await?;
-    let a=App{db,cfg,statuses,updates,secret:Arc::from(secret)};
-    let app=Router::new()
-        .route("/",get(||async{Html(include_str!("../web/index.html"))}))
-        .route("/style.css",get(||async{([(header::CONTENT_TYPE,"text/css; charset=utf-8")],include_str!("../web/style.css"))}))
-        .route("/app.js",get(||async{([(header::CONTENT_TYPE,"text/javascript; charset=utf-8")],include_str!("../web/app.js"))}))
-        .route("/api/stats",get(stats)).route("/api/messages",get(messages))
-        .route("/api/export/json",get(export_json)).route("/api/export/csv",get(export_csv))
-        .route("/api/update",post(decide))
-        .route("/api/purge",post(purge)).with_state(a.clone()).layer(middleware::from_fn_with_state(a.clone(),security));
-    println!("Dashboard: http://127.0.0.1:{}",a.cfg.port);
+async fn check(State(a): State<App>) -> ApiResult {
+    if !a.updates.check() {
+        return Err((
+            StatusCode::CONFLICT,
+            "Check already running or unavailable. Wait a minute between manual checks.",
+        ));
+    }
+    Ok(Json(a.updates.info()).into_response())
+}
+async fn insights(State(a): State<App>) -> ApiResult {
+    Ok(Json(
+        crate::insights::report(&a.db, cutoff(&a))
+            .await
+            .map_err(internal)?,
+    )
+    .into_response())
+}
+#[derive(Deserialize)]
+struct Control {
+    slot: usize,
+    action: String,
+}
+async fn control(State(a): State<App>, Json(c): Json<Control>) -> ApiResult {
+    let mut bots = a.statuses.write().await;
+    let bot = bots
+        .iter_mut()
+        .find(|b| b.slot == c.slot)
+        .ok_or((StatusCode::BAD_REQUEST, "Unknown bot"))?;
+    if !bot.command(&c.action) {
+        return Err((
+            StatusCode::CONFLICT,
+            "This action is unavailable for the current bot state",
+        ));
+    }
+    Ok(Json(json!({"state":bot.state})).into_response())
+}
+#[derive(Deserialize)]
+struct Edit {
+    original: String,
+    text: String,
+    confirmed: bool,
+}
+async fn settings() -> ApiResult {
+    let text = tokio::task::spawn_blocking(|| read_settings(std::path::Path::new("config.toml")))
+        .await
+        .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "Settings unavailable"))?
+        .map_err(|_| (StatusCode::BAD_REQUEST, "Cannot read config.toml"))?;
+    Ok(Json(json!({"text":text})).into_response())
+}
+fn read_settings(path: &std::path::Path) -> Result<String> {
+    let meta = path.symlink_metadata()?;
+    anyhow::ensure!(
+        meta.is_file() && meta.len() <= 256 * 1024,
+        "Expected regular config.toml"
+    );
+    let text = std::fs::read_to_string(path)?;
+    let _: Config = toml::from_str(&text)?;
+    Ok(text)
+}
+fn write_settings(path: &std::path::Path, e: Edit) -> Result<()> {
+    use std::io::Write;
+    anyhow::ensure!(
+        e.confirmed && e.text.len() <= 256 * 1024,
+        "Confirm settings"
+    );
+    let config: Config = toml::from_str(&e.text)?;
+    config.validate()?;
+    let mut file = tempfile::NamedTempFile::new_in(path.parent().unwrap())?;
+    file.write_all(e.text.as_bytes())?;
+    file.as_file().sync_all()?;
+    anyhow::ensure!(read_settings(path)? == e.original, "Stale settings");
+    file.persist(path)?;
+    Ok(())
+}
+async fn save_settings(State(a): State<App>, Json(e): Json<Edit>) -> ApiResult {
+    if matches!(a.updates.status().phase(), "preparing" | "installing") {
+        return Err((StatusCode::CONFLICT, "Update in progress"));
+    }
+    a.db.run(move |_| write_settings(std::path::Path::new("./config.toml"), e))
+        .await
+        .map_err(|_| {
+            (
+                StatusCode::BAD_REQUEST,
+                "Settings unchanged. Check TOML syntax, port, retention, IDs and concurrent edits.",
+            )
+        })?;
+    Ok(Json(json!({"restart":true})).into_response())
+}
+pub async fn serve(
+    db: Db,
+    cfg: Arc<Config>,
+    statuses: Statuses,
+    secret: String,
+    backups: crate::backup::Shared,
+    mode: crate::access::Mode,
+    updates: crate::update::Updates,
+) -> Result<()> {
+    let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, cfg.port)).await?;
+    let a = App {
+        db,
+        cfg,
+        statuses,
+        updates,
+        backups,
+        secret: Arc::from(secret),
+    };
+    let app = Router::new()
+        .route(
+            "/",
+            get(|| async { Html(include_str!("../web/index.html")) }),
+        )
+        .route(
+            "/style.css",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/css; charset=utf-8")],
+                    include_str!("../web/style.css"),
+                )
+            }),
+        )
+        .route(
+            "/app.js",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+                    include_str!("../web/app.js"),
+                )
+            }),
+        )
+        .route("/api/stats", get(stats))
+        .route("/api/messages", get(messages))
+        .route("/api/export/json", get(export_json))
+        .route("/api/export/csv", get(export_csv))
+        .route("/api/update", post(decide))
+        .route("/api/check", post(check))
+        .route("/api/bot", post(control))
+        .route("/api/insights", get(insights))
+        .route("/api/settings", get(settings).post(save_settings))
+        .route("/api/purge", post(purge))
+        .with_state(a.clone())
+        .layer(middleware::from_fn_with_state(a.clone(), security));
+    println!("Dashboard: http://127.0.0.1:{}", a.cfg.port);
     if mode == crate::access::Mode::Website {
         #[cfg(windows)]
         {
-            #[link(name="kernel32")]
-            extern "system" { fn FreeConsole() -> i32; }
+            #[link(name = "kernel32")]
+            extern "system" {
+                fn FreeConsole() -> i32;
+            }
             // Release only this process's console after a successful local bind.
-            unsafe { FreeConsole(); }
+            unsafe {
+                FreeConsole();
+            }
         }
     }
-    axum::serve(listener,app).await?;
+    axum::serve(listener, app).await?;
     Ok(())
 }
 
@@ -141,28 +386,54 @@ mod tests {
         let db = Db::open(":memory:").unwrap();
         let ts = now();
         db.run(move |c| {
-            c.execute("INSERT INTO messages VALUES
+            c.execute(
+                "INSERT INTO messages VALUES
                 ('9007199254740993','1','2','3',?1,?2,?2,'4'),
                 ('11','1','2','3','newer',?3,?3,'5'),
                 ('12','1','2','9','unknown',?2,?2,'7')",
-                ("hello\n\"one\" 🌙",ts-1,ts))?;
-            c.execute("INSERT INTO message_names VALUES('11','delta.user','OriginalBot')",[])?;
+                ("hello\n\"one\" 🌙", ts - 1, ts),
+            )?;
+            c.execute(
+                "INSERT INTO message_names VALUES('11','delta.user','OriginalBot')",
+                [],
+            )?;
             Ok(())
-        }).await.unwrap();
+        })
+        .await
+        .unwrap();
         let bot = BotStatus {
-            slot: 1, id: "4".into(), name: "ConnectedBot".into(), state: "Connected".into(),
-            saved_this_run: 0, errors: 0, client: None,
+            slot: 1,
+            id: "4".into(),
+            name: "ConnectedBot".into(),
+            state: "Connected".into(),
+            saved_this_run: 0,
+            errors: 0,
+            client: None,
+            health: Default::default(),
         };
         assert!(json!(bot).get("client").is_none());
         let app = App {
-            db, cfg: Arc::new(toml::from_str("port=8787\nretention_days=7").unwrap()),
+            db,
+            cfg: Arc::new(toml::from_str("port=8787\nretention_days=7").unwrap()),
             statuses: Arc::new(tokio::sync::RwLock::new(vec![bot])),
-            secret: Arc::from("test"), updates: Default::default(),
+            backups: Default::default(),
+            secret: Arc::from("test"),
+            updates: Default::default(),
         };
-        let response = export_json(State(app.clone()), Query(Filter::default())).await.unwrap();
-        assert_eq!(response.headers()[header::CONTENT_TYPE], "application/json; charset=utf-8");
-        assert_eq!(response.headers()[header::CONTENT_DISPOSITION], "attachment; filename=archive.json");
-        let bytes = axum::body::to_bytes(response.into_body(), 65536).await.unwrap();
+        let response = export_json(State(app.clone()), Query(Filter::default()))
+            .await
+            .unwrap();
+        assert_eq!(
+            response.headers()[header::CONTENT_TYPE],
+            "application/json; charset=utf-8"
+        );
+        assert_eq!(
+            response.headers()[header::CONTENT_DISPOSITION],
+            "attachment; filename=archive.json"
+        );
+        let bytes = axum::body::to_bytes(response.into_body(), 65536)
+            .await
+            .unwrap();
         let text = std::str::from_utf8(&bytes).unwrap();
         assert_eq!(text.matches("\n  {\n").count(), 3);
         assert!(text.ends_with("\n]\n"));
@@ -174,9 +445,30 @@ mod tests {
         assert_eq!(rows[1]["bot_name"], "ConnectedBot");
         assert_eq!(rows[2]["author_name"], "");
         assert_eq!(rows[2]["bot_name"], "");
-        let page = messages(State(app), Query(Filter::default())).await.unwrap();
+        let page = messages(State(app), Query(Filter::default()))
+            .await
+            .unwrap();
         let bytes = axum::body::to_bytes(page.into_body(), 65536).await.unwrap();
         let data: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
-        assert_eq!(data["rows"],rows);
+        assert_eq!(data["rows"], rows);
+    }
+
+    #[test]
+    fn settings_validated_and_conflict_safe() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("config.toml");
+        let old = "port=8787\nretention_days=2";
+        std::fs::write(&p, old).unwrap();
+        let edit = |value: &str| Edit {
+            original: old.into(),
+            text: value.into(),
+            confirmed: true,
+        };
+        assert!(write_settings(&p, edit("port=1\nretention_days=0")).is_err());
+        assert_eq!(read_settings(&p).unwrap(), old);
+        let new = "port=9999\nretention_days=1";
+        write_settings(&p, edit(new)).unwrap();
+        assert!(write_settings(&p, edit(old)).is_err());
+        assert_eq!(read_settings(&p).unwrap(), new);
     }
 }

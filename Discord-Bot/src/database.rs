@@ -38,6 +38,11 @@ pub struct Filter {
     #[serde(default)] pub channel: String,
     #[serde(default)] pub bot: String,
     #[serde(default)] pub offset: u32,
+    #[serde(default)] pub username: String,
+    #[serde(default)] pub message: String,
+    #[serde(default)] pub author: String,
+    #[serde(default)] pub start: i64,
+    #[serde(default)] pub end: i64,
 }
 
 pub fn now() -> i64 {
@@ -264,12 +269,22 @@ impl Db {
                 COALESCE((SELECT bot_name FROM message_names WHERE id=messages.id),'')
                 FROM messages WHERE content<>'' AND created>=?1 AND (?2='' OR instr(lower(content),lower(?2))>0)
                 AND (?3='' OR guild=?3) AND (?4='' OR channel=?4) AND (?5='' OR bot=?5)
+                AND (?8='' OR messages.id=?8) AND (?9='' OR author=?9)
+                AND created>=?10 AND (?11=0 OR created<?11)
+                AND (?12='' OR instr(lower(COALESCE(
+                    NULLIF((SELECT author_name FROM message_names WHERE id=messages.id),''),
+                    (SELECT n.author_name FROM messages m JOIN message_names n ON n.id=m.id
+                        WHERE m.author=messages.author AND m.created>=?1 AND n.author_name<>'' ORDER BY m.created DESC,m.id DESC LIMIT 1),'')),lower(?12))>0)
                 ORDER BY created DESC,id DESC LIMIT ?6 OFFSET ?7")?;
-            let rows = s.query_map(params![cutoff,f.q,f.guild,f.channel,f.bot,limit,f.offset], read_row)?;
+            let rows = s.query_map(params![cutoff,f.q,f.guild,f.channel,f.bot,limit,f.offset,f.message,f.author,f.start,f.end,f.username], read_row)?;
             let mut rows = rows.collect::<rusqlite::Result<Vec<_>>>()?;
             crate::names::from_archive(c, &mut rows, cutoff)?;
             Ok(rows)
         }).await
+    }
+
+    pub async fn revision(&self)->Result<u64>{
+        self.run(|c|Ok(c.total_changes())).await
     }
 
     pub async fn count(&self, cutoff: i64) -> Result<u64> {
@@ -488,5 +503,17 @@ mod tests {
         assert_eq!(db.list(Filter::default(),1,0).await.unwrap()[0].author_name,"delta");
         db.remove("1".into(),"2".into(),vec!["81".into()]).await.unwrap();
         assert_eq!(db.run(|c| Ok(c.query_row("SELECT COUNT(*) FROM message_names",[],|r|r.get::<_,i64>(0))?)).await.unwrap(),0);
+    }
+
+    #[tokio::test]
+    async fn combined_search_and_revision(){
+        let db=Db::open(":memory:").unwrap();
+        let before=db.revision().await.unwrap();
+        assert!(db.insert(message("85",100),0,true).await.unwrap());
+        assert!(db.revision().await.unwrap()>before);
+        let mut f=Filter{message:"85".into(),username:"DEL".into(),author:"3".into(),start:100,end:101,..Default::default()};
+        assert_eq!(db.list(f.clone(),50,0).await.unwrap().len(),1);
+        f.end=100;assert!(db.list(f.clone(),50,0).await.unwrap().is_empty());
+        f.end=0;f.username="nickname".into();assert!(db.list(f,50,0).await.unwrap().is_empty());
     }
 }

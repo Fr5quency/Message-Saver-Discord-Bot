@@ -4,7 +4,7 @@ from pathlib import Path
 import urllib.parse as url
 
 def respond(route):
-    global erased, update
+    global erased, update, state, saved, checked, rev
     req = route.request
     path = url.urlparse(req.url).path
     args = url.parse_qs(url.urlparse(req.url).query)
@@ -14,18 +14,34 @@ def respond(route):
         return route.fulfill(path=Path('web') / (path.lstrip('/') or 'index.html'), headers={'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"})
     if req.headers.get('authorization') != 'Bearer test':
         return route.fulfill(status=401, body='Invalid dashboard token')
+    if path == '/api/settings':
+        if req.method == 'POST':
+            assert req.post_data_json['confirmed'] and req.post_data_json['original']==saved
+            saved=req.post_data_json['text']
+        return route.fulfill(json=dict(text=saved))
+    if path == '/api/bot':
+        action=req.post_data_json['action']
+        assert req.post_data_json['slot']==1
+        state='Stopped' if action=='stop' else 'Connected'
+        return route.fulfill(json=dict(state=state))
+    if path == '/api/insights':
+        return route.fulfill(json=dict(hour=[['2026-01-07 16:00',10]],day=[['2026-01-07',20]],server=[['Sample · 100',25]],channel=[['general · 200',27]],database=1024,logs=2048,backups=3072,available=1048576,estimate=120))
+    if path == '/api/check':
+        checked=True
+        return route.fulfill(json=release)
     if path == '/api/stats':
-        return route.fulfill(json=dict(update=update, count=0 if erased else 51, bots=[dict(slot=1, name='Example', id='400', state='Connected', saved_this_run=51, errors=0)], retention_days=7, channels=1, archive_all_servers=(w == 390)))
+        return route.fulfill(json=dict(update=update,time=1777777888,revision=rev,release=release,backup=dict(state='Scheduled',interval=24,keep=7), count=0 if erased else 51, bots=[dict(slot=1, name='Example', id='400', state=state, latency_ms=43,since=1777777777,diagnostics=['Check channel permissions'],reconnects=2,saved_this_run=51, errors=0)], retention_days=7, channels=1, archive_all_servers=(w == 390)))
     if path == '/api/update' and req.method == 'POST':
         decision=req.post_data_json
-        assert decision['version']=='2.3.0'
+        assert decision['version']=='2.4.0'
         assert decision['action']==('update' if w==390 else 'ignore')
-        update=dict(version='2.3.0',state='preparing' if w==390 else 'ignored')
+        update=dict(version='2.4.0',state='preparing' if w==390 else 'ignored')
         return route.fulfill(json=update)
     if path == '/api/messages':
-        msgs = [dict(created=1777777777, guild='100', channel='200', guild_name='Sample server', channel_name='general', author='300', author_name='delta.user', bot_name='Example', content='Hello <b>text</b>', bot='400')]
+        msgs = [dict(id='999',created=1777777777, guild='100', channel='200', guild_name='Sample server', channel_name='general', author='300', author_name='delta.user', bot_name='Example', content='Hello <b>text</b>', bot='400')]
         msgs.append(dict(created=1777777778,guild='DM',channel='901',channel_name='Reader',author='902',author_name='<b>Reader</b>',bot_name='OtherBot',content='Voluntary test',bot='400'))
         msgs.append(dict(created=1777777779,guild='100',channel='200',author='303',content='Legacy',bot='404'))
+        if rev>0:msgs[0]['content']='Live entry '+str(rev)+' Hello <b>text</b>'
         return route.fulfill(json={'rows':  [] if erased or args.get('q') == ['missing'] else msgs, 'more': args.get('offset') == ['0'] and (not erased)})
     if path.startswith('/api/export/'):
         return route.fulfill(body='[]' if path.endswith('json') else 'id,content')
@@ -40,6 +56,11 @@ with sync_playwright() as pw:
         page = b.new_page(viewport=dict(width=w, height=h))
         page.set_default_timeout(10000)
         errors = []
+        state='Connected'
+        release=dict(current='2.3.0',installed=True,details=dict(latest='2.4V',notes='<b>sample changelog</b>'))
+        saved='retention_days=7\nport=8787'
+        checked=False
+        rev=0
         erased = False
         update={}
         page.on('pageerror', lambda e: errors.append(str(e)))
@@ -53,8 +74,8 @@ with sync_playwright() as pw:
                 expect(L('#notice')).to_contain_text('Invalid')
         expect(L('#count')).to_have_text('51')
         expect(L('#update')).to_be_hidden()
-        update=dict(version='2.3.0',state='available')
-        expect(L('#updateTitle')).to_contain_text('2.3.0V',timeout=10000)
+        update=dict(version='2.4.0',state='available')
+        expect(L('#updateTitle')).to_contain_text('2.4.0V',timeout=10000)
         expect(L('#channels')).to_have_text('All servers' if w == 390 else '1 opt-in channel')
         expect(L('#messages')).to_contain_text('<b>text</b>')
         for value in ['Sample server', 'ID: 100', '#general', 'ID: 200', 'Direct messages','Reader','ID: 901']:
@@ -85,10 +106,62 @@ with sync_playwright() as pw:
                 L('#' + fmt).click()
             assert dl.value.suggested_filename == 'archive.' + fmt
         page.on('dialog', lambda d: d.accept())
+        L('#pause').click()
+        rev=1
+        page.evaluate('stats()')
+        expect(L('#messages')).not_to_contain_text('Live entry')
+        L('#pause').click()
+        expect(L('#messages')).to_contain_text('Live entry 1')
+        rev=2
+        page.evaluate('stats()')
+        expect(L('#messages')).to_contain_text('Live entry 2')
+        L('#q').fill('<b>')
+        L('#username').fill('delta')
+        L('#message').fill('999')
+        L('#authorId').fill('300')
+        L('#start').fill('2026-01-01')
+        L('#end').fill('2026-01-07')
+        with page.expect_request('**/api/messages?*') as search:
+            L('#q').press('Enter')
+        args=url.parse_qs(url.urlparse(search.value.url).query)
+        assert args['message']==['999'] and args['author']==['300'] and args['username']==['delta']
+        assert int(args['end'][0])-int(args['start'][0])==7*86400
+        expect(L('#messages mark')).to_have_text('<b>')
+        L('[data-view=connections]').click()
+        expect(L('#bots')).to_contain_text('43 ms')
+        expect(L('#bots')).to_contain_text('Check channel permissions')
+        for action in ['Stop','Start','Restart']:
+            L('#bots').get_by_role('button',name=action,exact=True).click()
+            expect(L('#controlNote')).to_contain_text(action.lower()+' requested')
+        L('[data-view=activity]').click()
+        expect(L('#storage')).to_contain_text('1.0 MiB')
+        expect(L('#backupState')).to_contain_text('Keep 7')
+        for group in ['hour','day','server','channel']:
+            L('#group').select_option(group)
+            expect(L('#chart progress')).to_have_count(1)
+        L('#chart button').click()
+        expect(L('#channel')).to_have_value('200')
+        L('[data-view=settings]').click()
+        expect(L('#config')).to_have_value(saved)
+        L('#config').fill('retention_days=4\nport=8787')
+        L('#saveConfig').click()
+        expect(L('#configNote')).to_contain_text('Saved.')
+        assert 'retention_days=4' in saved
+        L('#check').click()
+        expect(L('#versions')).to_contain_text('2.4V')
+        expect(L('#notes b')).to_have_count(0)
+        for theme in ['light','black','dark']:
+            L('#theme').select_option(theme)
+            expect(L('html')).to_have_attribute('data-theme',theme)
+            if theme=='light':
+                expect(L('#logout')).to_have_css('background-color','rgb(237, 240, 250)')
+            assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
+        assert checked
+        L('[data-view=archive]').click()
         L('#author').fill('300')
         L('#purgeForm button').click()
         expect(L('#notice')).to_contain_text('Removed 51')
-        expect(L('#updateTitle')).to_contain_text('2.3.0V')
+        expect(L('#updateTitle')).to_contain_text('2.4.0V')
         if w==390:
             L('#installUpdate').click()
             expect(L('#updateTitle')).to_contain_text('Preparing')
@@ -99,6 +172,8 @@ with sync_playwright() as pw:
         L('#logout').click()
         expect(L('#workspace')).to_be_hidden()
         assert L('#messages').text_content() == ''
+        assert not L('#config').input_value()
+        assert not L('#chart').text_content()
         assert not errors, errors
         print('Dashboard checks passed')
         page.close()

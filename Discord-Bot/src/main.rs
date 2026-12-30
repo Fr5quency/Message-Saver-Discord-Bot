@@ -1,8 +1,12 @@
 mod access;
+mod backup;
 mod bot;
 mod config;
 mod dashboard;
 mod database;
+mod desktop;
+mod fleet;
+mod insights;
 mod logs;
 mod names;
 mod update;
@@ -16,6 +20,7 @@ use tokio::{sync::RwLock, task::JoinSet};
 #[tokio::main]
 async fn main() -> Result<()> {
     match std::env::args().nth(1).as_deref() {
+        Some("--restore") => return backup::restore(),
         Some("--version") => {
             println!("{}", env!("CARGO_PKG_VERSION"));
             return Ok(());
@@ -27,7 +32,9 @@ async fn main() -> Result<()> {
         }
         _ => {}
     }
-    let mode = if std::env::args().nth(1).as_deref() == Some("--logs") {
+    let mode = if std::env::args().nth(1).as_deref() == Some("--rollback") {
+        access::Mode::Website
+    } else if std::env::args().nth(1).as_deref() == Some("--logs") {
         access::Mode::Viewer
     } else {
         access::Mode::choose()?
@@ -47,6 +54,9 @@ async fn main() -> Result<()> {
     instance.try_lock().context(
         "Another bot session is running in this folder. Use one session for all bot tokens.",
     )?;
+    if std::env::args().nth(1).as_deref() == Some("--rollback") {
+        return update::rollback().await;
+    }
     let updates = update::Updates::default();
     secrets.check(mode)?;
     let mut access = access::Access::new(mode);
@@ -64,17 +74,13 @@ async fn main() -> Result<()> {
     }
     let statuses: bot::Statuses = Arc::new(RwLock::new(
         (1..=secrets.tokens.len())
-            .map(|slot| bot::BotStatus {
-                slot,
-                id: String::new(),
-                name: format!("Bot {slot}"),
-                state: "Starting".into(),
-                saved_this_run: 0,
-                client: None,
-                errors: 0,
-            })
+            .map(bot::BotStatus::new)
             .collect(),
     ));
+    if std::env::var("DESKTOP_NOTIFICATIONS").as_deref() == Ok("1") {
+        tokio::spawn(desktop::monitor(statuses.clone(), updates.clone()));
+    }
+    let backups = backup::schedule(db.clone(), &secrets);
     let mut tasks = JoinSet::new();
     if mode.files() {
         tasks.spawn(access.clone().monitor(secrets.terminal, updates.clone()));
@@ -85,6 +91,7 @@ async fn main() -> Result<()> {
             cfg.clone(),
             statuses.clone(),
             secrets.dashboard,
+            backups,
             mode,
             updates.clone(),
         ));

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Message Saver · 2.2.4V</title>
+<title>Message Saver · 2.3V</title>
 <link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script>
 </head>
 <body>
@@ -11,7 +11,7 @@
 <rect width="40" height="40" rx="12" fill="#b8a0ff"/>
 <path d="M9 11h22v14H19l-7 5v-5H9z" fill="#19152d"/><path stroke="#c0afff" stroke-width="2" d="M14 16h12M14 20h8"/>
 </svg>
-<h1>Message Saver</h1><span class="version">2.2.4V</span>
+<h1>Message Saver</h1><span class="version">2.3V</span>
 <button id="logout" hidden>Lock dashboard</button>
 </div></header>
 <main class="wrap">
@@ -30,28 +30,76 @@
 <button id="ignoreUpdate">Ignore</button>
 <button class="primary" id="installUpdate">Update</button>
 </div></section>
-<div class="bar title"><h2>Overview</h2><span class="live">Stats every 5s</span></div>
+<div class="bar title"><h2>Overview</h2><span class="live">5s refresh</span></div>
 <section class="metrics">
 <article><p>Stored messages</p><strong id="count">—</strong></article>
 <article><p>Bot slots</p><strong id="botCount">—</strong></article>
 <article><p>Retention · days</p><strong id="retention">—</strong></article>
 <article><p>Server scope</p><strong id="channels">—</strong></article>
 </section>
-<section class="panel"><h2>Bot connections</h2>
-<div class="scroll"><table><thead><tr><th>Bot</th><th>Status</th><th>Saved this run</th><th>Errors / retries</th></tr></thead><tbody id="bots"></tbody></table></div></section>
-<section class="panel"><div class="bar"><h2>Message archive</h2><div class="actions"><button id="json">↓ JSON</button><button id="csv">↓ CSV</button></div></div>
+<nav class="tabs" aria-label="Dashboard">
+<button data-view="archive" aria-pressed="true">Archive</button>
+<button data-view="connections" aria-pressed="false">Bots</button>
+<button data-view="activity" aria-pressed="false">Activity</button>
+<button data-view="settings" aria-pressed="false">Settings</button>
+</nav>
+<div id="archive" class="view">
+<section class="panel"><div class="bar"><h2>Message archive</h2><div class="actions"><label class="check"><input id="follow" type="checkbox" checked>Follow newest</label>
+<button id="pause" aria-pressed="false">Pause live</button><button id="json">↓ JSON</button><button id="csv">↓ CSV</button></div></div>
 <form id="filters"><div class="filters">
 <label>Message contains<input id="q" maxlength="256" placeholder="Search messages…"></label>
 <label>Server ID<input id="guild" inputmode="numeric" placeholder="All servers"></label>
 <label>Channel ID<input id="channel" inputmode="numeric" placeholder="All channels"></label>
 <label>First bot ID<input id="bot" inputmode="numeric" placeholder="All bots"></label>
-<button class="primary">Search</button><button type="button" id="clearFilters">Clear</button>
+<label>Author username<input id="username" placeholder="Username contains…" maxlength="128"></label>
+<label>Author ID<input id="authorId" inputmode="numeric" placeholder="All authors"></label>
+<label>Message ID<input id="message" inputmode="numeric" placeholder="Exact ID"></label>
+<div class="dates"><label>From · UTC<input id="start" type="date"></label><label>Through · UTC<input id="end" type="date"></label></div>
+<div class="actions"><button class="primary">Search</button><button type="button" id="clearFilters">Clear</button></div>
 </div></form>
-<p class="hint">Older messages may show the last known or current Discord username. Exports use the last search and include up to 10,000 matches. Keep downloaded copies private.</p>
-<div class="scroll"><table class="archive"><thead><tr><th>Time · UTC</th><th>Server / channel</th><th>Author</th><th>Message</th><th>Recording bot</th></tr></thead><tbody id="messages"></tbody></table></div>
+<p id="feedStatus" class="hint" role="status"></p><p class="hint">Older messages may show the last known or current Discord username. Exports use the last search and include up to 10,000 matches. Keep downloaded copies private.</p>
+<div class="scroll" id="stream"><table class="archive"><thead><tr><th>Time · UTC</th><th>Server / channel</th><th>Author</th><th>Message</th><th>Recording bot</th></tr></thead><tbody id="messages"></tbody></table></div>
 <div class="actions pages"><button id="prev">← Previous</button><span id="page">Page 1</span><button id="next">Next →</button></div></section>
-<section class="panel privacy"><div><h2>Privacy controls</h2><p>Remove an author’s stored messages and stop automatic saving. They can opt back in per channel. Exported copies remain separate.</p></div>
+<section class="panel privacy"><div><h2>Privacy controls</h2><p>Remove an author’s stored messages and stop automatic saving. They can opt back in per channel. Exports and backup copies remain separate.</p></div>
 <form id="purgeForm" class="actions"><label>Discord author ID<input id="author" inputmode="numeric" required></label><button class="danger">Purge and revoke</button></form></section>
 </div>
-<footer>Message Saver &nbsp; / &nbsp; 2.2.4V &nbsp; · &nbsp; Local dashboard</footer>
+<div id="connections" class="view" hidden>
+<section class="panel"><div class="bar"><h2>Bot connections</h2><span class="live">Per session</span></div>
+<p class="hint">Latency uses the last gateway heartbeat. Permission checks use cached channels and may take a minute. Stopped bots stay off until started or the app reopens.</p>
+<div class="scroll"><table class="fleet"><thead><tr><th>Bot</th><th>Status / uptime</th><th>Latency</th><th>Saved</th><th>Reconnects</th><th>Errors / diagnostics</th><th>Controls</th></tr></thead><tbody id="bots"></tbody></table></div>
+<p id="controlNote" role="status"></p></section></div>
+<div id="activity" class="view" hidden>
+<section class="panel"><div class="bar"><h2>Message activity</h2>
+<div class="actions"><select aria-label="Group activity by" id="group">
+<option value="hour">Hour · last 24 hours</option><option value="day">Day</option><option value="server">Server</option><option value="channel">Channel</option>
+</select><button id="refreshReport">Refresh</button></div></div>
+<p class="hint">Retained dashboard messages · UTC · Select a bar to search its messages.</p>
+<div id="chart"></div><p id="reportNote" role="status"></p></section>
+<section class="panel"><h2>Storage</h2>
+<div id="storage" class="storage"></div>
+<p class="hint">Capacity uses free space and the current average database and log size per message. Future backups and other files will also use space.</p>
+<h3>Encrypted backups</h3><p id="backupState"></p>
+<p class="hint">Set BACKUP_PASSWORD, BACKUP_INTERVAL_HOURS and BACKUP_KEEP in .env, then restart. Keep the password and original .env separately. Backups in data/backups may retain deleted messages until rotated.</p>
+</section></div>
+<div id="settings" class="view" hidden>
+<div class="split">
+<section class="panel"><h2>Appearance</h2><p class="hint">Saved in this browser on this device.</p>
+<div class="actions"><label>Theme<select id="theme"><option value="dark">Dark</option><option value="light">Light</option><option value="black">AMOLED black</option></select></label>
+<label>Accent<input type="color" id="accent" value="#c6afff"></label><button id="resetAccent">Reset</button></div>
+<h3>Desktop notifications</h3>
+<p class="hint">Get an alert when a bot disconnects or reconnects, or an update arrives. Keep this dashboard unlocked. For native alerts without a browser, use DESKTOP_NOTIFICATIONS=1 in .env and restart.</p>
+<button id="alerts">Enable browser alerts</button><p id="alertNote" role="status"></p></section>
+<section class="panel"><h2>Software updates</h2>
+<p class="hint" id="versions"></p>
+<div class="actions"><button class="primary" id="check">Check for updates</button><button class="danger" id="rollback">Roll back to 2.2.4V</button></div>
+<p id="checkNote" class="hint" role="status"></p>
+<details><summary>Latest changelog</summary><pre id="notes"></pre></details></section>
+</div>
+<section class="panel"><div class="bar"><h2>Configuration</h2><div class="actions"><button id="reloadConfig">Reload file</button><button class="primary" id="saveConfig" disabled>Save config.toml</button></div></div>
+<p class="hint">Changes apply at restart. A shorter retention period or narrower channel list can permanently remove messages. Enabling all servers changes who is recorded. Obtain permission and notify members first.</p>
+<textarea spellcheck="false" id="config" aria-label="config.toml" rows="17" autocomplete="off"></textarea>
+<p id="configNote" role="status"></p>
+</section></div>
+</div>
+<footer>Message Saver &nbsp; / &nbsp; 2.3V &nbsp; · &nbsp; Local dashboard</footer>
 </main></body></html>

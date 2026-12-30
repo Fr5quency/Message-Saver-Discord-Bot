@@ -420,7 +420,7 @@ dependencies = [
 
 [[package]]
 name = "discord_client"
-version = "2.2.4"
+version = "2.3.0"
 dependencies = [
  "anyhow",
  "argon2",
@@ -429,6 +429,7 @@ dependencies = [
  "crossterm",
  "csv",
  "dotenvy",
+ "futures-util",
  "hex",
  "libc",
  "reqwest",
