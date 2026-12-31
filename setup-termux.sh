@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Message Saver V2.4.1 for Android (Termux) and Linux
+# Message Saver V2.5.0 for Android (Termux) and Linux
 # With no arguments, fetch the pinned source revision for this build.
 # To use a trusted local checkout, run bash setup-termux.sh /path/to/repo
 set -euo pipefail
@@ -19,10 +19,10 @@ fi
 if [[ $# -gt 0 ]]; then
   root="$1"
 else
-  revision="23d859fd7b41322060bb4e30175b95dd32cb941d"
+  revision="12a29f2eb04024f083875fc94067e3429139b7a3"
   root="$work/source"
   mkdir "$root"
-  printf '%s\n' 'Downloading Message Saver V2.4.1 source from Fr5quency on GitHub...'
+  printf '%s\n' 'Downloading Message Saver V2.5.0 source from Fr5quency on GitHub...'
   curl --fail --show-error --location --proto '=https' --proto-redir '=https' --retry 3 \
     "https://github.com/Fr5quency/Message-Saver-Discord-Bot/archive/$revision.tar.gz" \
     -o "$work/source.tar.gz"
@@ -30,14 +30,14 @@ else
 fi
 project="$root/Discord-Bot"
 if [[ ! -f "$project/Cargo.toml" || ! -f "$project/.env.example" || ! -f "$project/config.example.toml" ]]; then
-  echo 'Expected the Message Saver V2.4.1 source folder.' >&2
+  echo 'Expected the Message Saver V2.5.0 source folder.' >&2
   exit 1
 fi
 if [[ -n "${TERMUX_VERSION:-}" ]]; then
   export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-1}"
   export CARGO_PROFILE_DEV_DEBUG=0
 fi
-printf '%s\n' 'Testing and building Message Saver V2.4.1 from source...'
+printf '%s\n' 'Testing and building Message Saver V2.5.0 from source...'
 cargo test --locked --manifest-path "$project/Cargo.toml" --target-dir "$work/target"
 cargo build --release --locked --manifest-path "$project/Cargo.toml" --target-dir "$work/target"
 mkdir -p -- "$dest"
@@ -62,7 +62,7 @@ cd -- "$(dirname -- "$0")"
 exec ./discord_client "$@"
 START
 install -m 700 -- "$work/start-bot.sh" "$dest/start-bot.sh"
-printf '\nMessage Saver 2.4.1V installed to %s\n' "$dest"
+printf '\nMessage Saver 2.5.0V installed to %s\n' "$dest"
 printf '%s\n' 'Edit .env and config.toml in the setup folder. See README.md for all four choices.'
 printf '%s\n' 'Leave TERMINAL_TOKEN blank for first setup only. Preserve any existing v1: value.'
 printf '%s\n' 'By default no channels are selected. Bot DMs require save_dms = true and sender opt-in.'
