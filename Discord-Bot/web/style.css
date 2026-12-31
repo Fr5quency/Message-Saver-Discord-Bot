@@ -216,3 +216,10 @@ fieldset{border:1px solid var(--line);border-radius:14px;min-width:0;padding:16p
 .trendbars span.gap{opacity:.28}
 .trendbars button:hover span,.trendbars button:focus span{background:var(--ink)}
 #trendDetail{margin-top:12px}
+
+#forgotDashboard,#recovery button,#hideReminder{margin-top:14px}
+#forgotDashboard,#recoveryForm button{width:100%}
+#recoveryNote{margin:14px 0}
+#reminder{color:var(--ink);width:min(440px,92vw);margin:auto;padding:24px}
+#reminder::backdrop{background:#060815da}
+#reminderToken{display:block;overflow-wrap:anywhere;user-select:all;border:1px solid var(--line);border-radius:8px;padding:14px;margin:16px 0;font-size:1rem}

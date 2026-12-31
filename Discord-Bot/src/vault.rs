@@ -47,9 +47,16 @@ pub fn resume(record:&str,raw:Zeroizing<[u8;32]>)->Result<Key>{
     Ok(key)
 }
 pub fn login(record:&str)->Result<Key>{
+    authenticate(record).map(|(key,_)|key)
+}
+fn authenticate(record:&str)->Result<(Key,Zeroizing<String>)>{
     loop {
         let input=Zeroizing::new(rpassword::prompt_password("Terminal token (hidden): ")?);
-        if let Some(key)=verify(record,&input)? {return Ok(key);}
+        if input.eq_ignore_ascii_case("forgot"){
+            println!("Reminders require a running Terminal or Both session. At its lock screen type forgot. Otherwise use the original terminal token from your password manager.");
+            continue;
+        }
+        if let Some(key)=verify(record,&input)? {return Ok((key,input));}
         eprintln!("Incorrect terminal token. Try again.");
         std::thread::sleep(std::time::Duration::from_secs(1));
     }
@@ -71,8 +78,15 @@ fn save_record(path:&Path,record:&str)->Result<()> {
     tmp.persist(path)?;
     Ok(())
 }
-pub fn enroll(secrets:&mut crate::config::Secrets)->Result<Key>{
-    if secrets.terminal.starts_with("v1:") {return login(&secrets.terminal);}
+// Keep the reminder separate from the persistent verifier. No recoverable
+// terminal password is written to .env, the log folder or backup files.
+pub const REMINDER:&str="Message Saver interactive reminder v1";
+pub fn enroll(secrets:&mut crate::config::Secrets)->Result<(Key,Vec<u8>)>{
+    if secrets.terminal.starts_with("v1:") {
+        let (key,input)=authenticate(&secrets.terminal)?;
+        let reminder=seal(&key,REMINDER,input.as_bytes())?;
+        return Ok((key,reminder))
+    }
     if Path::new("Logs").is_dir() && fs::read_dir("Logs")?.next().is_some() {
         bail!("Logs already exists. Restore the original TERMINAL_TOKEN verifier from your .env backup before starting.");
     }
@@ -86,7 +100,8 @@ pub fn enroll(secrets:&mut crate::config::Secrets)->Result<Key>{
     let (record,key)=register(&input)?;
     save_record(Path::new("./.env"),&record)?;
     secrets.terminal=record;
-    Ok(key)
+    let reminder=seal(&key,REMINDER,input.as_bytes())?;
+    Ok((key,reminder))
 }
 #[cfg(test)]
 mod tests {

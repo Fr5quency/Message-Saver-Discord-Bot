@@ -27,16 +27,16 @@ function showUpdate(update) {
   preparing = state === 'preparing' || state === 'installing';
   if (!visible) return;
   $('updateActions').hidden = preparing;
-  $('installUpdate').textContent=version==='2.4.1'?'Retry rollback':'Update';
-  $('updateTitle').textContent = version==='2.4.1' && !preparing ? 'Recovery failed · retry 2.4.1V' : preparing ? 'Preparing Message Saver ' + version + 'V' : 'Message Saver ' + version + 'V is available';
+  $('installUpdate').textContent=version==='2.5.0'?'Retry rollback':'Update';
+  $('updateTitle').textContent = version==='2.5.0' && !preparing ? 'Recovery failed · retry 2.5V' : preparing ? 'Preparing Message Saver ' + version + 'V' : 'Message Saver ' + version + 'V is available';
   if(rtl){
-    $('installUpdate').textContent=version==='2.4.1'?'إعادة محاولة الرجوع':'تحديث';
-    $('updateTitle').textContent=preparing?'جارٍ تجهيز الإصدار '+version:version==='2.4.1'?'تعذر الرجوع إلى الإصدار السابق':'يتوفر الإصدار '+version;
-    $('updateDetail').textContent=preparing?(automatic&&version!=='2.4.1'?'سيعود البوت إلى الوضع نفسه. اترك اللوحة مفتوحة لاستعادة الاتصال.':'سيغلق البوت بعد الحفظ. أعد تشغيله بعد التثبيت.') : state==='failed'?'فشل التحديث. تحقق من الشبكة والمساحة وأدوات البناء ثم أعد المحاولة.':'ستُحفظ الإعدادات والسجلات. يخفي التجاهل الإصدار حتى إعادة التشغيل.';
+    $('installUpdate').textContent=version==='2.5.0'?'إعادة محاولة الرجوع':'تحديث';
+    $('updateTitle').textContent=preparing?'جارٍ تجهيز الإصدار '+version:version==='2.5.0'?'تعذر الرجوع إلى الإصدار السابق':'يتوفر الإصدار '+version;
+    $('updateDetail').textContent=preparing?(automatic&&version!=='2.5.0'?'سيعود البوت إلى الوضع نفسه. اترك اللوحة مفتوحة لاستعادة الاتصال.':'سيغلق البوت بعد الحفظ. أعد تشغيله بعد التثبيت.') : state==='failed'?'فشل التحديث. تحقق من الشبكة والمساحة وأدوات البناء ثم أعد المحاولة.':'ستُحفظ الإعدادات والسجلات. يخفي التجاهل الإصدار حتى إعادة التشغيل.';
     return;
   }
   $('updateDetail').textContent = preparing
-    ? automatic && version!=='2.4.1'
+    ? automatic && version!=='2.5.0'
       ? 'The bot will restart in the same mode. Keep this tab open to reconnect automatically.'
       : 'The bot will finish saving and close when the update is ready. Start Message Saver again after installation.'
     : state === 'failed'
@@ -325,8 +325,8 @@ $('check').onclick=async()=>{
   catch(e){$('check').disabled=false;report(e);}
 };
 $('rollback').onclick=async()=>{
-  if(!confirm(rtl?'هل تريد الرجوع إلى 2.4.1V وإيقاف البوتات؟ احتفظ بنسخة احتياطية. سيُعطّل التحديث التلقائي.':'Reinstall 2.4.1V and close all bots? Keep a private backup first. Your current settings, archive and logs will stay in place. Automatic installation and public access will be turned off. Version 2.4.1 has no two-factor protection.'))return;
-  try{const g=generation;const result=await (await postJSON('/api/update',{action:'rollback',version:'2.4.1'})).json();if(g===generation)showUpdate(result);}
+  if(!confirm(rtl?'هل تريد الرجوع إلى 2.5V وإيقاف البوتات؟ احتفظ بنسخة احتياطية. سيُعطّل التحديث التلقائي.':'Reinstall 2.5V and close all bots? Keep a private backup first. Your current settings, archive and logs will stay in place. Automatic installation and public access will be turned off.'))return;
+  try{const g=generation;const result=await (await postJSON('/api/update',{action:'rollback',version:'2.5.0'})).json();if(g===generation)showUpdate(result);}
   catch(e){report(e);}
 };
 async function loadConfig(){

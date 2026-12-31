@@ -36,6 +36,7 @@ async function subscribe(g){
 }
 
 function resetTools(){
+  resetRecovery();
   showRemote(null);clearPairing();showQuota(null);
   for(const id of ['devices','audit','probe','securityMode','services','factorState','securityNote','trends','trendDetail'])$(id).replaceChildren();
   $('loginCode').value='';
@@ -289,7 +290,12 @@ async function act(action,id){
   }catch(e){if(g===generation)$('securityNote').textContent=e.message;}
 }
 function setupSecurity(){
-  $('codeField').hidden=location.protocol!=='https:';
+  setupRecovery();
+  if(location.protocol==='https:'){
+    fetch('/login-options',{cache:'no-store',redirect:'error'}).then(r=>r.json()).then(data=>{
+      $('codeField').hidden=!data.authenticator;
+    }).catch(()=>notify('Refresh the page to check login options.'));
+  }
   $('refreshSecurity').onclick=()=>loadSecurity().catch(report);
   $('pair').onclick=()=>act('pair');
   $('setupFactor').onsubmit=e=>{e.preventDefault();act('verify');};
@@ -326,4 +332,87 @@ async function loadTrends(){
     });
     box.append(card);
   }
+}
+
+// Keep proofs and reminders out of URLs, browser storage and the archive.
+let recoveryRun=0,requestId='',method='',hideTimer;
+function hideReminder(){
+  clearTimeout(hideTimer);
+  $('reminderToken').textContent='';
+  if($('reminder').open)$('reminder').close();
+}
+function resetRecovery(){
+  recoveryRun++;requestId=method='';
+  hideReminder();
+  $('recoveryForm').reset();
+  $('recovery').hidden=$('recoveryForm').hidden=$('useTerminal').hidden=$('useAuth').hidden=true;
+  $('forgotDashboard').hidden=$('loginForm').hidden=false;
+  $('recoveryNote').textContent='';
+}
+async function recover(action){
+  const run=++recoveryRun;
+  const data={action,id:requestId,code:$('recoveryCode').value};
+  $('recoveryCode').value='';
+  try{
+    const response=await fetch('/recovery',{method:'POST',redirect:'error',cache:'no-store',
+      mode:'same-origin',referrerPolicy:'same-origin',headers:{'Content-Type':'application/json','X-MS-Recovery':'1'},body:JSON.stringify(data)});
+    data.code='';
+    if(run!==recoveryRun)return;
+    if(!response.ok){
+      $('recoveryNote').textContent=tr(response.status===429?'Please wait before trying again. Five failed attempts pause recovery for five minutes.':
+        response.status===401?'Invalid or expired code. Use a fresh code.':'Recovery unavailable. Check the running bot or use your private .env file.');
+      return;
+    }
+    const answer=await response.json();
+    if(run!==recoveryRun||document.hidden)return;
+    if(action==='options'){
+      $('useAuth').hidden=!answer.authenticator;
+      $('useTerminal').hidden=!answer.terminal;
+      $('recoveryNote').textContent=tr(answer.authenticator||answer.terminal?'Choose a recovery method.':'Recovery unavailable. Check the running bot or use your private .env file.');
+    }else if(action==='request'){
+      requestId=answer.id;
+      promptCode('terminal',answer.locked?'Type code in the locked terminal and confirm your terminal token. Enter the eight digits here within 90 seconds.':'Enter the eight digits shown in the bot terminal within 90 seconds.');
+    }else{
+      $('reminderToken').textContent=answer.token;
+      answer.token='';
+      $('reminder').showModal();
+      hideTimer=setTimeout(hideReminder,30000);
+      $('recovery').hidden=true;
+      requestId=method='';
+      await signIn(answer.session);
+      if($('logout').hidden)resetRecovery();
+    }
+  }catch{
+    if(run===recoveryRun)$('recoveryNote').textContent=tr('Recovery unavailable. Check the running bot or use your private .env file.');
+  }
+}
+function promptCode(choice,message){
+  recoveryRun++;
+  method=choice;
+  const size=choice==='terminal'?8:6;
+  $('recoveryNote').textContent=tr(message);
+  $('recoveryForm').hidden=false;
+  const input=$('recoveryCode');
+  input.value='';input.maxLength=size;input.pattern='[0-9]{'+size+'}';input.focus();
+}
+function setupRecovery(){
+  $('forgotDashboard').onclick=()=>{
+    if(location.protocol!=='http:'||location.hostname!=='127.0.0.1'){
+      notify('Open the local dashboard on the device running Message Saver to recover your token.');
+      return;
+    }
+    notify('');$('loginForm').reset();
+    $('loginForm').hidden=$('forgotDashboard').hidden=true;
+    $('recovery').hidden=false;
+    recover('options');
+  };
+  $('backLogin').onclick=()=>{resetRecovery();$('token').focus();};
+  $('useAuth').onclick=()=>promptCode('authenticator','Enter the current six digits from Google Authenticator.');
+  $('useTerminal').onclick=()=>recover('request');
+  $('recoveryForm').onsubmit=e=>{e.preventDefault();if(method)recover(method);};
+  $('hideReminder').onclick=hideReminder;
+  $('reminder').oncancel=hideReminder;
+  $('reminder').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();hideReminder();}};
+  window.addEventListener('pagehide',resetRecovery);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)hideReminder();});
 }

@@ -12,6 +12,7 @@ mod logs;
 mod names;
 mod performance;
 mod push;
+mod recovery;
 mod remote;
 mod restart;
 mod session;
@@ -113,7 +114,9 @@ async fn main() -> Result<()> {
     } else {
         let mut access = access::Access::new(mode);
         if mode.files() {
-            access.key = Some(vault::enroll(&mut secrets)?);
+            let (key, reminder) = vault::enroll(&mut secrets)?;
+            access.key = Some(key);
+            access.reminder = Some(reminder);
         }
         restart::Session::initial(access)
     };
@@ -178,9 +181,20 @@ async fn main() -> Result<()> {
     let backups = backup::schedule(db.clone(), &secrets, cfg.backups);
     tokio::spawn(performance::monitor(db.clone(), statuses.clone()));
     tokio::spawn(history::monitor(statuses.clone(), cfg.low_disk_mb));
+    if secrets.tokens.contains(&secrets.dashboard) {
+        secrets.dashboard.clear();
+    }
+    let recovery = Arc::new(recovery::Recovery::new(
+        session::Auth::new(secrets.dashboard, &session.seed)
+            .persistent(std::path::Path::new("data")),
+    ));
     let mut tasks = JoinSet::new();
     if mode.files() {
-        tasks.spawn(access.clone().monitor(secrets.terminal, updates.clone()));
+        tasks.spawn(
+            access
+                .clone()
+                .monitor(secrets.terminal, updates.clone(), recovery.clone()),
+        );
     }
     if let Some(listener) = listener {
         tasks.spawn(dashboard::serve(
@@ -188,8 +202,7 @@ async fn main() -> Result<()> {
             db.clone(),
             cfg.clone(),
             statuses.clone(),
-            session::Auth::new(secrets.dashboard, &session.seed)
-                .persistent(std::path::Path::new("data")),
+            recovery.clone(),
             backups,
             mode,
             updates.clone(),
@@ -231,6 +244,7 @@ async fn main() -> Result<()> {
     // Stop new event handlers and dashboard writes, then let accepted operations finish.
     let _drained = db.activity.write().await;
     tasks.shutdown().await;
+    recovery.close().await;
     result?;
     if let Some(plan) = prepared {
         db.run(|_| Ok(())).await?; // SQLite commit barrier and pending file removals

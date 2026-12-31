@@ -2,6 +2,23 @@
 // Translate interface strings only. Archive content, user names, IDs and TOML
 // are never used as translation keys or sent to a translation service.
 const arabic=new Map(`Security|الأمان
+Forgot dashboard token?|نسيت رمز لوحة التحكم؟
+Get terminal code|طلب رمز من الطرفية
+Verification code|رمز التحقق
+Verify and sign in|تحقق وسجّل الدخول
+Back to sign-in|العودة لتسجيل الدخول
+Your dashboard token|رمز لوحة التحكم الخاص بك
+Save it in a password manager. Press Enter to hide it. It clears in 30 seconds.|احفظه في مدير كلمات المرور. اضغط Enter لإخفائه. سيختفي بعد 30 ثانية.
+Hide token|إخفاء الرمز
+Choose a recovery method.|اختر طريقة الاسترداد.
+Please wait before trying again. Five failed attempts pause recovery for five minutes.|انتظر قبل المحاولة مجددًا. بعد خمس محاولات فاشلة يتوقف الاسترداد لخمس دقائق.
+Invalid or expired code. Use a fresh code.|رمز خاطئ أو منتهي الصلاحية. استخدم رمزًا جديدًا.
+Recovery unavailable. Check the running bot or use your private .env file.|الاسترداد غير متاح. تحقق من تشغيل البوت أو راجع ملف .env الخاص بك.
+Type code in the locked terminal and confirm your terminal token. Enter the eight digits here within 90 seconds.|اكتب code في الطرفية المقفلة ثم أدخل رمز الطرفية للتأكيد. أدخل الأرقام الثمانية هنا خلال 90 ثانية.
+Enter the eight digits shown in the bot terminal within 90 seconds.|أدخل الأرقام الثمانية الظاهرة في طرفية البوت خلال 90 ثانية.
+Enter the current six digits from Google Authenticator.|أدخل الأرقام الستة الحالية من Google Authenticator.
+Open the local dashboard on the device running Message Saver to recover your token.|لاسترداد الرمز، افتح اللوحة المحلية على الجهاز الذي يشغّل البوت.
+Refresh the page to check login options.|حدّث الصفحة للتحقق من خيارات تسجيل الدخول.
 Remote access|الوصول عن بُعد
 Emergency lockdown|إغلاق طارئ
 Start maintenance|بدء الصيانة
@@ -209,7 +226,7 @@ Enable browser alerts|تفعيل إشعارات المتصفح
 Disable browser alerts|إيقاف إشعارات المتصفح
 Software updates|تحديثات البرنامج
 Check for updates|البحث عن تحديثات
-Roll back to 2.4.1V|الرجوع إلى 2.4.1V
+Roll back to 2.5V|الرجوع إلى 2.5V
 Latest changelog|آخر التغييرات
 Configuration|إعدادات البرنامج
 Reload file|إعادة تحميل الملف
@@ -299,7 +316,7 @@ function localize(){
   const language=document.getElementById('language');
   language.textContent=rtl?'English':'العربية';language.lang=rtl?'en':'ar';
   if(!rtl)return;
-  document.querySelector('footer').textContent='Message Saver  /  2.5.0V  ·  لوحة محلية';
+  document.querySelector('footer').textContent='Message Saver  /  2.5.1V  ·  لوحة محلية';
   const nodes=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);
   while(nodes.nextNode()){
     const node=nodes.currentNode,key=node.data.trim().replace(/\s+/g,' ');

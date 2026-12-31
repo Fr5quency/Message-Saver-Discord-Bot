@@ -13,10 +13,22 @@ def respond(route):
     if path == '/version':
         return route.fulfill(body=release['current'])
     if path == '/':
-        html=Path('web/index.html').read_text().replace('2.5.0V',release['current']+'V')
+        html=Path('web/index.html').read_text().replace('2.5.1V',release['current']+'V')
         return route.fulfill(body=html, content_type='text/html', headers={'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"})
     if path in ['/style.css', '/app.js','/language.js','/tools.js']:
         return route.fulfill(path=Path('web') / (path.lstrip('/') or 'index.html'), headers={'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"})
+    if path=='/recovery':
+        assert req.method=='POST' and req.headers.get('x-ms-recovery')=='1'
+        proof=req.post_data_json
+        if proof['action']=='options':
+            return route.fulfill(json=dict(authenticator=w==390,terminal=True,locked=w==1280))
+        if proof['action']=='request':
+            return route.fulfill(json=dict(id='request-test',locked=True))
+        if w==390:
+            assert proof['action']=='authenticator' and proof['code']=='012345'
+        else:
+            assert proof==dict(action='terminal',code='01234567',id='request-test')
+        return route.fulfill(json=dict(token='temporary-test-reminder',session='session.test'))
     auth=req.headers.get('authorization')
     if path=='/api/stats' and auth=='Bearer reload.test' and issued:
         issued=False
@@ -35,7 +47,7 @@ def respond(route):
     if path=='/api/explorer':
         return route.fulfill(json=[dict(guild='100',channel='200',server='Sample',name='general',count=25,bytes=2048)])
     if path=='/api/events':
-        return route.fulfill(json=[dict(kind='Installed',version='2.5.0',time=1777777888,detail='<b>release notes</b>')])
+        return route.fulfill(json=[dict(kind='Installed',version='2.5.1',time=1777777888,detail='<b>release notes</b>')])
     if path=='/api/diagnostics':
         return route.fulfill(json=dict(database=True,config=True,available=1073741824,threshold=512,backup='Scheduled',slots=[]))
     if path=='/api/stream':
@@ -59,9 +71,9 @@ def respond(route):
         return route.fulfill(headers={'X-MS-Session':'session.test'}, json=dict(public_dashboard=remote,update=update,time=1777777888,revision=rev,release=release,backup=dict(state='Scheduled',interval=24,keep=7), count=0 if erased else 51, bots=[dict(slot=1, name='Example', id='400', state=state, latency_ms=43,since=1777777777,diagnostics=['Check channel permissions'],reconnects=2,saved_this_run=51, errors=0)], retention_days=7, channels=1, archive_all_servers=(w == 390)))
     if path == '/api/update' and req.method == 'POST':
         decision=req.post_data_json
-        assert decision['version']=='2.5.1'
+        assert decision['version']=='2.5.4'
         assert decision['action']==('update' if w==390 else 'ignore')
-        update=dict(version='2.5.1',state='preparing' if w==390 else 'ignored')
+        update=dict(version='2.5.4',state='preparing' if w==390 else 'ignored')
         return route.fulfill(json=update)
     if path == '/api/messages':
         msgs = [dict(id='999',created=1777777777, guild='100', channel='200', guild_name='Sample server', channel_name='general', author='300', author_name='delta.user', bot_name='Example', content='Hello <b>text</b>', bot='400')]
@@ -83,7 +95,7 @@ with sync_playwright() as pw:
         page.set_default_timeout(10000)
         errors = []
         state='Connected'
-        release=dict(current='2.5.0',automatic=(w==390),installed=True,details=dict(latest='2.5V',notes='<b>sample changelog</b>'))
+        release=dict(current='2.5.1',automatic=(w==390),installed=True,details=dict(latest='2.5V',notes='<b>sample changelog</b>'))
         saved='retention_days=7\nport=8787'
         remote=dict(state='quick',url='https://sample-link.trycloudflare.com')
         checked=issued=False
@@ -94,6 +106,23 @@ with sync_playwright() as pw:
         page.route('**/*', respond)
         page.goto('http://127.0.0.1:8787/')
         L = page.locator
+        L('#forgotDashboard').click()
+        expect(L('#useTerminal')).to_be_visible()
+        if w==1280:
+            expect(L('#useAuth')).to_be_hidden()
+            L('#useTerminal').click()
+            expect(L('#recoveryNote')).to_contain_text('locked terminal')
+            L('#recoveryCode').fill('01234567')
+        else:
+            L('#useAuth').click()
+            L('#recoveryCode').fill('012345')
+        L('#recoveryForm button').click()
+        expect(L('#reminderToken')).to_have_text('temporary-test-reminder')
+        assert 'temporary-test-reminder' not in page.evaluate('JSON.stringify([localStorage,sessionStorage])')
+        page.keyboard.press('Enter')
+        expect(L('#reminderToken')).to_be_empty()
+        expect(L('#reminder')).to_be_hidden()
+        L('#logout').click()
         for val in ['wrong', 'test']:
             L('#token').fill(val)
             L('#loginForm button').click()
@@ -108,8 +137,8 @@ with sync_playwright() as pw:
         expect(L('#remoteLink')).to_have_value('')
         expect(L('#remoteState')).to_have_text('Local only')
         expect(L('#update')).to_be_hidden()
-        update=dict(version='2.5.1',state='available')
-        expect(L('#updateTitle')).to_contain_text('2.5.1V',timeout=10000)
+        update=dict(version='2.5.4',state='available')
+        expect(L('#updateTitle')).to_contain_text('2.5.4V',timeout=10000)
         expect(L('#channels')).to_have_text('All servers' if w == 390 else '1 opt-in channel')
         expect(L('#messages')).to_contain_text('<b>text</b>')
         for value in ['Sample server', 'ID: 100', '#general', 'ID: 200', 'Direct messages','Reader','ID: 901']:
@@ -205,7 +234,7 @@ with sync_playwright() as pw:
         L('[data-view=center]').click()
         expect(L('#secret')).to_have_value('')
         L('#eventType').select_option('updates')
-        expect(L('#events')).to_contain_text('Installed 2.5.0V')
+        expect(L('#events')).to_contain_text('Installed 2.5.1V')
         expect(L('#events b')).to_have_count(0)
         L('[data-view=settings]').click()
         expect(L('#config')).to_have_value(saved)
@@ -228,7 +257,7 @@ with sync_playwright() as pw:
         L('#author').fill('300')
         L('#purgeForm button').click()
         expect(L('#notice')).to_contain_text('Removed 51')
-        expect(L('#updateTitle')).to_contain_text('2.5.1V')
+        expect(L('#updateTitle')).to_contain_text('2.5.4V')
         if w==390:
             L('#installUpdate').click()
             expect(L('#updateTitle')).to_contain_text('Preparing')

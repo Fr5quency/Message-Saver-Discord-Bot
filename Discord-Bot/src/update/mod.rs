@@ -117,22 +117,22 @@ async fn prepare(client: &Client, offer: &Offer) -> Result<Prepared> {
     tokio::task::spawn_blocking(move || Prepared::stage(&version, &bytes)).await?
 }
 
-// Recovery target for 2.5.0. Only these two already published, verified
+// Recovery target for 2.5.1. Only these two already published, verified
 // installers are accepted. No URLs, hashes or paths are supplied by the UI.
-const PREVIOUS: &str = "2.4.1";
+const PREVIOUS: &str = "2.5.0";
 fn previous() -> Offer {
     #[cfg(windows)]
     let (size, hash) = (
-        6877868,
-        "03b4ce98955240b20ca2a23c2408c9aa60fc1cec5dd2ad9f9354241cc38706e1",
+        7021039,
+        "b74054d3ac0d95b55f1f0ce4d16dc03f7d049ee77c0ddabcf2168fe17af0cf36",
     );
     #[cfg(not(windows))]
     let (size, hash) = (
         3533,
-        "e792fa331abe3be126eee855c932f3c20ec788d08453a8e9bcfd8b0729efa26e",
+        "5ba90e3bf48a525190038573432c65ab4e28b658e8dd9b8ee5874d0b5071a00e",
     );
     Offer {
-        tag: "MessageSaver2.4.1V".into(),
+        tag: "MessageSaver2.5V".into(),
         version: PREVIOUS.into(),
         size,
         hash: hash.into(),
@@ -140,7 +140,7 @@ fn previous() -> Offer {
 }
 pub async fn rollback() -> Result<()> {
     ensure!(Prepared::installed(), "Run from the installation folder");
-    println!("Reinstalling 2.4.1V with automatic installation turned off.");
+    println!("Reinstalling 2.5V with automatic installation turned off.");
     let client = Client::builder()
         .https_only(true)
         .user_agent(concat!("MessageSaver/", env!("CARGO_PKG_VERSION")))

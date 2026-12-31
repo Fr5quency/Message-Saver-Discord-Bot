@@ -25,6 +25,7 @@ struct App {
     cfg: Arc<Config>,
     statuses: Statuses,
     auth: Arc<Auth>,
+    recovery: Arc<crate::recovery::Recovery>,
     remote: crate::remote::Remote,
     backups: crate::backup::Shared,
     updates: crate::update::Updates,
@@ -60,6 +61,61 @@ fn validate(f: &Filter) -> std::result::Result<(), (StatusCode, &'static str)> {
         return Err((StatusCode::BAD_REQUEST, "Invalid search filter"));
     }
     Ok(())
+}
+async fn login_options(State(a): State<App>) -> Json<serde_json::Value> {
+    Json(json!({"authenticator":a.remote.auth.factor()=="On"}))
+}
+#[derive(Deserialize)]
+struct Proof {
+    action: String,
+    #[serde(default)]
+    id: String,
+    #[serde(default)]
+    code: String,
+}
+async fn recover(State(a): State<App>, headers: HeaderMap, Json(proof): Json<Proof>) -> ApiResult {
+    use crate::recovery::Failure;
+    let blocked = (StatusCode::FORBIDDEN, "Local recovery only");
+    if a.remote.scope(&headers, a.cfg.port) != Some(false)
+        || !headers.contains_key(header::ORIGIN)
+        || !headers.get("x-ms-recovery").is_some_and(|v| v == "1")
+    {
+        return Err(blocked);
+    }
+    let secret = a.auth.local_reminder().ok_or(blocked)?;
+    let terminal = a.db.access.mode == crate::access::Mode::Both
+        && crate::recovery::interactive()
+        && a.statuses
+            .read()
+            .await
+            .iter()
+            .any(|b| b.state == "Connected");
+    let locked = !a.db.access.unlocked();
+    let limited = (StatusCode::TOO_MANY_REQUESTS, "Try again later");
+    let result = match proof.action.as_str() {
+        "options" => {
+            let enabled = a.remote.auth.factor() == "On";
+            let info = json!({"terminal": terminal, "locked": locked, "authenticator": enabled});
+            return Ok(Json(info).into_response());
+        }
+        "request" if terminal => {
+            let id = a.recovery.request(locked).map_err(|_| limited)?;
+            return Ok(Json(json!({"id": id, "locked": locked})).into_response());
+        }
+        "terminal" if terminal => a.recovery.redeem(&proof.id, &proof.code, locked),
+        "authenticator" if a.remote.auth.factor() == "On" => a.recovery.authenticate(&proof.code),
+        _ => return Err(blocked),
+    };
+    result.map_err(|e| match e {
+        Failure::Limited => limited,
+        Failure::Invalid => (StatusCode::UNAUTHORIZED, "Invalid or expired code"),
+    })?;
+    let grant = a
+        .auth
+        .login(secret, &headers, true)
+        .ok_or((StatusCode::SERVICE_UNAVAILABLE, "Unable to sign in"))?;
+    crate::history::event("Dashboard recovery", "", "Local dashboard");
+    Ok(Json(json!({"token":secret,"session":grant.bearer})).into_response())
 }
 async fn security(State(a): State<App>, mut req: Request, next: Next) -> Response {
     let Some(public) = a.remote.scope(req.headers(), a.cfg.port) else {
@@ -157,6 +213,8 @@ async fn security_report(
                 e.kind.as_str(),
                 "Sign-in"
                     | "Authenticator enabled"
+                    | "Terminal recovery"
+                    | "Dashboard recovery"
                     | "Failed sign-in"
                     | "Login throttled"
                     | "Emergency lockdown"
@@ -469,12 +527,12 @@ pub async fn serve(
     db: Db,
     cfg: Arc<Config>,
     statuses: Statuses,
-    auth: Auth,
+    recovery: Arc<crate::recovery::Recovery>,
     backups: crate::backup::Shared,
     mode: crate::access::Mode,
     updates: crate::update::Updates,
 ) -> Result<()> {
-    let remote = crate::remote::Remote::new(&auth);
+    let remote = recovery.remote.clone();
     let a = App {
         remote: remote.clone(),
         db,
@@ -482,7 +540,8 @@ pub async fn serve(
         statuses,
         updates,
         backups,
-        auth: Arc::new(auth),
+        auth: recovery.local.clone(),
+        recovery,
     };
     let app = Router::new()
         .route(
@@ -561,6 +620,11 @@ pub async fn serve(
                 )
             }),
         )
+        .route(
+            "/recovery",
+            post(recover).layer(axum::extract::DefaultBodyLimit::max(1024)),
+        )
+        .route("/login-options", get(login_options))
         .route("/version", get(|| async { env!("CARGO_PKG_VERSION") }))
         .route(
             "/api/reload",
@@ -655,16 +719,18 @@ mod tests {
             health: Default::default(),
         };
         assert!(json!(bot).get("client").is_none());
+        let recovery = Arc::new(crate::recovery::Recovery::new(Auth::new(
+            "test".into(),
+            &crate::session::random(),
+        )));
         let app = App {
             db,
             cfg: Arc::new(toml::from_str("port=8787\nretention_days=7").unwrap()),
             statuses: Arc::new(tokio::sync::RwLock::new(vec![bot])),
             backups: Default::default(),
-            remote: crate::remote::Remote::new(&Auth::new(
-                "test".into(),
-                &crate::session::random(),
-            )),
-            auth: Arc::new(Auth::new("test".into(), &crate::session::random())),
+            remote: recovery.remote.clone(),
+            auth: recovery.local.clone(),
+            recovery,
             updates: Default::default(),
         };
         let response = export_json(State(app.clone()), Query(Filter::default()))

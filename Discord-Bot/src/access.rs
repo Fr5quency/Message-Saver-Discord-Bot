@@ -4,7 +4,10 @@ use anyhow::{bail, Result};
 use std::io::IsTerminal;
 use std::{
     io::{self, Write},
-    sync::{Arc, Mutex},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
+    },
     time::{Duration, Instant},
 };
 
@@ -18,7 +21,7 @@ pub enum Mode {
 impl Mode {
     pub fn choose() -> Result<Self> {
         loop {
-            println!("\nMessage Saver 2.5.0V\n  1  Terminal + Logs folder\n  2  Website only\n  3  Both\n  4  Open protected logs");
+            println!("\nMessage Saver 2.5.1V\n  1  Terminal + Logs folder\n  2  Website only\n  3  Both\n  4  Open protected logs");
             print!("Choose 1, 2, 3 or 4: ");
             io::stdout().flush()?;
             let mut choice = String::new();
@@ -49,7 +52,9 @@ pub struct Access {
     pub mode: Mode,
     pub window: Duration,
     pub key: Option<vault::Key>,
+    pub reminder: Option<Vec<u8>>,
     until: Arc<Mutex<Option<Instant>>>,
+    hidden: Arc<AtomicBool>,
 }
 impl Access {
     pub fn new(mode: Mode) -> Self {
@@ -57,7 +62,9 @@ impl Access {
             mode,
             window: HOUR,
             key: None,
+            reminder: None,
             until: Arc::new(Mutex::new(None)),
+            hidden: Default::default(),
         }
     }
     pub fn connected(&self) {
@@ -82,6 +89,12 @@ impl Access {
                 .min(self.window.as_secs());
             *self.until.lock().unwrap() = Some(Instant::now() + Duration::from_secs(seconds));
         }
+    }
+    pub fn hide_messages(&self, hidden: bool) {
+        self.hidden.store(hidden, Ordering::Relaxed);
+    }
+    pub fn show_messages(&self) -> bool {
+        self.unlocked() && !self.hidden.load(Ordering::Relaxed)
     }
     pub fn unlocked(&self) -> bool {
         self.until
@@ -138,12 +151,19 @@ impl Access {
             tokio::time::sleep(Duration::from_secs(1)).await;
         }
     }
-    pub async fn monitor(self, token: String, updates: crate::update::Updates) -> Result<()> {
+    pub async fn monitor(
+        self,
+        token: String,
+        updates: crate::update::Updates,
+        recovery: Arc<crate::recovery::Recovery>,
+    ) -> Result<()> {
+        let mut reminder = self.reminder.clone();
         let mut inherited_lock = !self.unlocked();
         loop {
             tokio::select! {
                 biased;
                 _=self.wait_for_lock()=>{},
+                _=recovery.notice.notified()=>{recovery.show_unlocked(&self).await?;continue},
                 _=self.offer_updates(&updates)=>unreachable!(),
             }
             use crossterm::{
@@ -160,12 +180,15 @@ impl Access {
             println!("Terminal locked. Saving continues in the background.");
             // A detached reader lets Ctrl+C stop the service even at a password prompt.
             let (send, recv) = tokio::sync::oneshot::channel();
-            let key = token.clone();
+            recovery.transition(true);
+            let record = token.clone();
+            let key = self.key.clone().expect("file mode needs key");
+            let service = recovery.clone();
             std::thread::spawn(move || {
-                let _ = send.send(vault::login(&key).map(|_| ()));
+                let _ = send.send(service.unlock(&record, &key, reminder));
             });
             // Never restore the previous screen if the prompt failed or the reader stopped.
-            recv.await??;
+            reminder = recv.await??;
             if inherited_lock {
                 // An exec during the previous hidden prompt skips its cleanup.
                 // Never restore echo until authentication has succeeded.
@@ -174,6 +197,7 @@ impl Access {
             }
             execute!(io::stdout(), LeaveAlternateScreen)?;
             *self.until.lock().unwrap() = Some(Instant::now() + self.window);
+            recovery.transition(false);
             println!("Terminal unlocked.");
         }
     }

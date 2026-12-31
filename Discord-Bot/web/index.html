@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Message Saver · 2.5.0V</title>
+<title>Message Saver · 2.5.1V</title>
 <meta name="theme-color" content="#161827">
 <link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icon192.png"><link rel="apple-touch-icon" href="/icon192.png">
 <script src="/language.js" defer></script><script src="/tools.js" defer></script>
@@ -14,7 +14,7 @@
 <rect width="40" height="40" rx="12" fill="#b8a0ff"/>
 <path d="M9 11h22v14H19l-7 5v-5H9z" fill="#19152d"/><path stroke="#c0afff" stroke-width="2" d="M14 16h12M14 20h8"/>
 </svg>
-<h1>Message Saver</h1><span class="version">2.5.0V</span>
+<h1>Message Saver</h1><span class="version">2.5.1V</span>
 <div class="actions navtools"><button id="install" hidden>Install app</button><button id="language" lang="ar">العربية</button></div>
 <button id="logout" hidden>Lock dashboard</button>
 </div></header>
@@ -24,7 +24,24 @@
 <h2>Unlock your archive</h2>
 <p>Enter the dashboard token from your .env file. Temporary HTTPS links can change after updates. Lock it before you leave.</p>
 <form id="loginForm"><label for="token">Dashboard token</label><input id="token" placeholder="Enter DASHBOARD_TOKEN" type="password" autocomplete="off" required><label id="codeField" hidden>Authenticator code if enabled<input type="text" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" autocomplete="one-time-code" id="loginCode" dir="ltr"></label><button class="primary">Unlock dashboard &nbsp; →</button></form>
+<button type="button" id="forgotDashboard">Forgot dashboard token?</button>
+<div id="recovery" hidden>
+<div class="actions"><button id="useAuth" hidden>Google Authenticator</button><button id="useTerminal" hidden>Get terminal code</button></div>
+<p id="recoveryNote" role="status"></p>
+<form id="recoveryForm" hidden>
+<label for="recoveryCode">Verification code</label>
+<input id="recoveryCode" inputmode="numeric" autocomplete="one-time-code" required dir="ltr">
+<button class="primary">Verify and sign in</button>
+</form>
+<button id="backLogin">Back to sign-in</button>
+</div>
 </section>
+<dialog id="reminder" aria-labelledby="reminderTitle" class="panel">
+<h2 id="reminderTitle">Your dashboard token</h2>
+<code id="reminderToken" dir="ltr"></code>
+<p>Save it in a password manager. Press Enter to hide it. It clears in 30 seconds.</p>
+<button id="hideReminder" class="primary" autofocus>Hide token</button>
+</dialog>
 <p id="notice" role="status" aria-live="polite"></p>
 <div id="workspace" hidden>
 <section id="update" class="panel bar" hidden aria-live="polite">
@@ -156,7 +173,7 @@
 <button id="alerts">Enable browser alerts</button><p id="alertNote" role="status"></p></section>
 <section class="panel"><h2>Software updates</h2>
 <p class="hint" id="versions"></p>
-<div class="actions"><button class="primary" id="check">Check for updates</button><button class="danger" id="rollback">Roll back to 2.4.1V</button></div>
+<div class="actions"><button class="primary" id="check">Check for updates</button><button class="danger" id="rollback">Roll back to 2.5V</button></div>
 <p id="checkNote" class="hint" role="status"></p>
 <button id="historyBtn">Update history</button>
 <details><summary>Latest changelog</summary><pre id="notes"></pre></details></section>
@@ -189,5 +206,5 @@
 <p id="configNote" role="status"></p>
 </section></div>
 </div>
-<footer>Message Saver &nbsp; / &nbsp; 2.5.0V &nbsp; · &nbsp; Local dashboard</footer>
+<footer>Message Saver &nbsp; / &nbsp; 2.5.1V &nbsp; · &nbsp; Local dashboard</footer>
 </main></body></html>

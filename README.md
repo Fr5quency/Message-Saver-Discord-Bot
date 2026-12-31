@@ -1,14 +1,22 @@
-# Message Saver Discord Bot · 2.5V
+# Message Saver Discord Bot · 2.5.1V
 
 Save new Discord messages on your device in encrypted files, a token-protected dashboard, or both. You choose the output each time you start the bot.
 
-[Windows installer](https://github.com/Fr5quency/Message-Saver-Discord-Bot/releases/download/MessageSaver2.5V/MessageSaverBot-Setup.exe) · [Termux and Linux installer](https://github.com/Fr5quency/Message-Saver-Discord-Bot/releases/download/MessageSaver2.5V/setup-termux.sh) · [Updating an existing installation](MIGRATION.md)
+[Windows installer](https://github.com/Fr5quency/Message-Saver-Discord-Bot/releases/download/MessageSaver2.5.1V/MessageSaverBot-Setup.exe) · [Termux and Linux installer](https://github.com/Fr5quency/Message-Saver-Discord-Bot/releases/download/MessageSaver2.5.1V/setup-termux.sh) · [Updating an existing installation](MIGRATION.md)
 
 **Already installed?** [Set up your tokens](#tokens) → [choose which messages to save](#recording) → [start the bot](#startup).
 
-## 2.5V · Security and reliability
+## 2.5.1V · Forgot a token?
 
-The app and startup menu report **2.5.0**. The public login page still defaults to On in Website only and Both. For a private setup, set `Enforce-Public-dashboard = "Off"` above the first section in `config.toml`, enroll an authenticator locally, then enable public access when ready.
+**Dashboard** — On the device running Message Saver, open [the local dashboard](http://127.0.0.1:8787) at your configured port and choose **Forgot dashboard token?**. Use Google Authenticator if enrolled, or choose **Get terminal code** in **Both** mode with a connected bot and an interactive console. Enter the eight digits within 90 seconds in the same tab. If the terminal is locked, type `code`, press Enter and confirm your terminal token there first. The terminal stays locked. The public HTTPS address cannot reveal tokens.
+
+**Terminal** — At the running bot’s lock prompt, type `forgot` and press Enter. Enter a fresh Google Authenticator code if enabled. Otherwise enter your separate dashboard token. Save the displayed terminal token in a password manager and press Enter to clear it and unlock. After 30 seconds the reminder clears and the terminal stays locked. On the dashboard, Enter, hiding the tab or a 30-second timeout clears the reminder. Lock the dashboard separately when finished.
+
+**Keep a private copy of both tokens.** Five failed attempts pause recovery for five minutes. Protect your console, authenticator and dashboard token as you would your logs. The terminal reminder uses an encrypted copy held in the running session. Existing encrypted logs and the verifier in `.env` stay unchanged. After an automatic upgrade from 2.5V, enter your original terminal token once to enable its reminder. A cold start or offline log viewer still requires the original token.
+
+## Security and reliability
+
+The app and startup menu report **2.5.1**. The public login page still defaults to On in Website only and Both. For a private setup, set `Enforce-Public-dashboard = "Off"` above the first section in `config.toml`, enroll an authenticator locally, then enable public access when ready.
 
 | Feature | What it does |
 | --- | --- |
@@ -108,7 +116,7 @@ Open **Website only** or **Both** and sign in on the same device. The dashboard 
 - **Bots** shows uptime for each current connection, heartbeat latency, reconnects, messages saved this session, errors and cached permission warnings. Start, stop or restart a single bot. A stopped slot stays off for this session. Missed messages cannot be recovered. Disconnected or crashed clients retry automatically with increasing delays up to five minutes. If the entire application exits, start it again. Check Message Content Intent and channel access when troubleshooting. Hidden channels may be absent from Discord’s cache.
 - **Activity** groups retained dashboard messages by UTC hour, day, server or channel. Select a bar to open its records. Refresh to recalculate charts, database size, log size, backup size and free disk space. Remaining message capacity is an estimate based on average stored size. Terminal-only text stays outside the web archive.
 - **Settings** offers dark, light and AMOLED black themes and a custom accent. Browser alerts require permission and an unlocked tab. The configuration editor validates `config.toml` and refuses conflicting edits. Public access changes within seconds. Other changes apply after restart. Review recording permissions and data removal before saving. Never put secrets in this file or its comments.
-- **Check for updates** reads GitHub’s latest release and changelog. Manual checks are limited to one per minute. Automatic checks continue every three minutes. Rollback reinstalls the verified **2.4.1V** build and keeps compatible settings, data and logs. It requires network access and the same build tools as an update. Manual rollback resets automatic installation to Off and sets public access to Off because 2.4.1V cannot enforce two-factor authentication. It also removes the archive limit. Bot profiles stay in place. To recover without the dashboard, stop all bots, open the setup folder and run `.\\discord_client.exe --rollback` on Windows or `bash start-bot.sh --rollback` on Termux or Linux. Restart after installation and choose **Ignore** if you want to stay on that version.
+- **Check for updates** reads GitHub’s latest release and changelog. Manual checks are limited to one per minute. Automatic checks continue every three minutes. Rollback reinstalls the verified **2.5V** build and keeps compatible settings, data and logs. It requires network access and the same build tools as an update. Manual rollback resets automatic installation to Off and sets public access to Off. The archive limit stays in place. Bot profiles stay in place. To recover without the dashboard, stop all bots, open the setup folder and run `.\\discord_client.exe --rollback` on Windows or `bash start-bot.sh --rollback` on Termux or Linux. Restart after installation and choose **Ignore** if you want to stay on that version.
 
 ### Native alerts and encrypted backups
 
@@ -156,7 +164,7 @@ The app also accepts `auto-update=On`. The default `"Off"` or an absent key keep
 
 **Upgrading from 2.3.1V or earlier requires one final manual start.** Select your mode and sign in again. Future automatic upgrades refresh open tabs on the same port. Unlocked tabs reconnect with a single-use code that expires in 45 seconds. Locked tabs stay locked. A changed token, a manual restart or blocked tab storage requires a new sign-in.
 
-On 2.2.4V or 2.3V, wait up to three minutes for the prompt. On 2.2.2V and 2.2.3V, choose **Update** when prompted. Those versions check every six hours. Restart once to check sooner. On 2.2.1V or earlier, install **2.5V** manually once. Start the installed app as usual. In modes 1–3, it checks the public GitHub Latest release at startup and every three minutes while running. New stable releases appear when GitHub has published the installer and its checksum for your platform. If offline or rate limited, the app tries again on the next check. It sends no tokens, settings or message data to GitHub. The offline viewer skips these checks.
+On 2.2.4V or 2.3V, wait up to three minutes for the prompt. On 2.2.2V and 2.2.3V, choose **Update** when prompted. Those versions check every six hours. Restart once to check sooner. On 2.2.1V or earlier, install **2.5.1V** manually once. Start the installed app as usual. In modes 1–3, it checks the public GitHub Latest release at startup and every three minutes while running. New stable releases appear when GitHub has published the installer and its checksum for your platform. If offline or rate limited, the app tries again on the next check. It sends no tokens, settings or message data to GitHub. The offline viewer skips these checks.
 
 - **Dashboard** — Sign in and choose **Update** or **Ignore** in the new version banner.
 - **Windows terminal** — Choose **Yes** to update or **No** to ignore in the Windows dialog.
@@ -173,7 +181,7 @@ For manual updates, **start Message Saver again** after it closes. Confirm the n
 ### Windows
 
 1. Run `MessageSaverBot-Setup.exe`. The installer is unsigned. The Windows version includes the compiled bot.
-2. Open **Start → Message Saver Bot V2 → Open Setup Folder**. The shortcut still says **V2** in 2.5V. The default location is `%LOCALAPPDATA%\MessageSaverBotV2`.
+2. Open **Start → Message Saver Bot V2 → Open Setup Folder**. The shortcut still says **V2** in 2.5.1V. The default location is `%LOCALAPPDATA%\MessageSaverBotV2`.
 3. Edit the existing `.env` and `config.toml` files in that folder. Keep their exact names, without a `.txt` extension.
 
 ### Android with Termux

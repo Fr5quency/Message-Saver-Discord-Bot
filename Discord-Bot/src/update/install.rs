@@ -43,7 +43,6 @@ fn merge_toml(old: &str, template: &str, rollback: bool) -> Result<String> {
     // Fall back to Off so the previous version cannot immediately undo a rollback.
     if rollback {
         doc.remove("auto-update");
-        doc.remove("archive_limit_mb");
         doc["Enforce-Public-dashboard"] = toml_edit::value("Off");
     }
     Ok(doc.to_string())
@@ -395,7 +394,7 @@ mod tests {
         assert!(upgraded.contains("# opt in"));
         let rolled_back = merge_toml(&upgraded, "port=8787", true).unwrap();
         assert!(!rolled_back.contains("auto-update"));
-        assert!(!rolled_back.contains("archive_limit_mb"));
+        assert!(rolled_back.contains("archive_limit_mb"));
         assert!(
             !crate::config::Config::parse(&rolled_back)
                 .unwrap()

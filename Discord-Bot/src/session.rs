@@ -332,6 +332,36 @@ impl Auth {
         }
         Some(result)
     }
+    // Terminal recovery, browser recovery and ordinary logins must consume
+    // the same counter under one lock. Invalid enrollment never falls back.
+    fn accept_code(&self, r: &mut Registry, answer: &[u8]) -> bool {
+        let Some(secret) = self.factor.get() else {
+            return false;
+        };
+        if secret.len() < 20 || answer.len() != 6 {
+            return false;
+        }
+        let counter = now() as u64 / 30;
+        let Some(step) = (counter - 1..=counter + 1)
+            .find(|&n| n > r.last_code && bool::from(otp(secret, n).as_bytes().ct_eq(answer)))
+        else {
+            return false;
+        };
+        r.last_code = step;
+        true
+    }
+    pub fn consume_code(&self, value: &str) -> bool {
+        let mut r = self.registry.lock().unwrap();
+        self.accept_code(&mut r, value.as_bytes()) && self.save(&mut r)
+    }
+    pub fn matches_dashboard(&self, attempt: &str) -> bool {
+        crate::config::valid_secret(&self.dashboard)
+            && bool::from(self.dashboard.as_bytes().ct_eq(attempt.as_bytes()))
+    }
+    pub fn local_reminder(&self) -> Option<&str> {
+        (!self.public && crate::config::valid_secret(&self.dashboard))
+            .then_some(self.dashboard.as_str())
+    }
     pub fn login(&self, v: &str, h: &HeaderMap, stats: bool) -> Option<Grant> {
         if v.is_empty() {
             return None;
@@ -363,16 +393,9 @@ impl Auth {
         let mut r = self.registry.lock().unwrap();
         let t = now();
         r.trim(t);
-        if let Some(secret) = self.factor.get() {
-            if secret.len() < 20 {
-                return None;
-            }
-            let answer = h.get("x-ms-code")?.as_bytes();
-            let counter = t as u64 / 30;
-            let accepted = (counter - 1..=counter + 1).find(|&n| {
-                n > r.last_code && bool::from(otp(secret, n).as_bytes().ct_eq(answer))
-            })?;
-            r.last_code = accepted;
+        if self.factor.get().is_some() && !self.accept_code(&mut r, h.get("x-ms-code")?.as_bytes())
+        {
+            return None;
         }
         if r.devices.len() >= 64 {
             let oldest = r
@@ -512,5 +535,20 @@ mod tests {
         assert_eq!(a.factor(), "On");
         assert!(a.start_pairing("first").is_none());
         assert!(a.login("credential", &h, true).is_none());
+    }
+
+    #[test]
+    fn recovery_shares_login_replay_protection() {
+        let a = Auth::new("local".into(), &random()).public_scope();
+        let key = b"12345678901234567890";
+        a.factor.set(Zeroizing::new(key.to_vec())).unwrap();
+        let code = otp(key, now() as u64 / 30);
+        assert!(!a.consume_code("wrong"));
+        assert!(a.consume_code(&code));
+        assert!(!a.consume_code(&code));
+        let mut h = HeaderMap::new();
+        h.insert("x-ms-code", code.parse().unwrap());
+        assert!(a.login("local", &h, true).is_none());
+        assert!(a.local_reminder().is_none());
     }
 }

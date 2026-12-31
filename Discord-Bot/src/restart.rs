@@ -14,6 +14,7 @@ use std::{
 use zeroize::Zeroizing;
 
 const MAGIC: &[u8; 4] = b"MSR1";
+const WITH_REMINDER: &[u8; 4] = b"MSR2";
 const MAX_BITMAP: usize = 384;
 
 pub struct Session {
@@ -66,7 +67,11 @@ impl Session {
             Mode::Both => 3,
             Mode::Viewer => anyhow::bail!("Offline viewer cannot resume"),
         };
-        out.write_all(MAGIC)?;
+        out.write_all(if self.access.reminder.is_some() {
+            WITH_REMINDER
+        } else {
+            MAGIC
+        })?;
         out.write_all(&[mode])?;
         out.write_all(&self.access.lock_at().to_le_bytes())?;
         out.write_all(self.seed.as_ref())?;
@@ -80,12 +85,24 @@ impl Session {
         }
         out.write_all(&(self.stopped.len() as u16).to_le_bytes())?;
         out.write_all(&self.stopped)?;
+        if let Some(sealed) = &self.access.reminder {
+            ensure!(
+                self.access.mode.files() && (72..=168).contains(&sealed.len()),
+                "Invalid reminder"
+            );
+            out.write_all(&[sealed.len() as u8])?;
+            out.write_all(sealed)?;
+        }
         Ok(())
     }
     fn receive(mut input: impl Read, verifier: &str) -> Result<Self> {
         let mut header = [0u8; 5];
         input.read_exact(&mut header)?;
-        ensure!(&header[..4] == MAGIC, "Invalid restart data");
+        let with_reminder = &header[..4] == WITH_REMINDER;
+        ensure!(
+            with_reminder || &header[..4] == MAGIC,
+            "Invalid restart data"
+        );
         let mode = match header[4] {
             1 => Mode::Terminal,
             2 => Mode::Website,
@@ -109,6 +126,17 @@ impl Session {
         ensure!(len <= MAX_BITMAP, "Invalid slot list");
         let mut stopped = vec![0; len];
         input.read_exact(&mut stopped)?;
+        if with_reminder {
+            let mut size = [0];
+            input.read_exact(&mut size)?;
+            ensure!(
+                mode.files() && (72..=168).contains(&size[0]),
+                "Invalid reminder"
+            );
+            let mut sealed = vec![0; size[0] as usize];
+            input.read_exact(&mut sealed)?;
+            access.reminder = Some(sealed);
+        }
         Ok(Self {
             access,
             seed,
@@ -130,7 +158,7 @@ impl Session {
     }
 
     pub(crate) fn command(&self, exe: &Path) -> Result<Command> {
-        // Less than 512 bytes, below the minimum pipe buffer size. Closing the
+        // Bounded to 632 bytes on supported platforms. Closing the
         // writer before launch makes a truncated handoff fail rather than hang.
         let (reader, writer) = io::pipe()?;
         self.send(writer)?;
@@ -292,6 +320,29 @@ mod tests {
                 assert!(after.access.key.is_none());
             }
         }
+        Ok(())
+    }
+
+    #[test]
+    fn reminder_is_sealed_and_old_pipes_still_load() -> Result<()> {
+        let input = "test-private-reminder-32-chars-0123456789";
+        let (v, key) = vault::register(input)?;
+        let mut access = Access::new(Mode::Both);
+        access.key = Some(key.clone());
+        let mut s = Session::initial(access);
+        let mut old = vec![];
+        s.send(&mut old)?;
+        assert!(Session::receive(&old[..], &v)?.access.reminder.is_none());
+        s.access.reminder = Some(vault::seal(&key, vault::REMINDER, input.as_bytes())?);
+        let mut pipe = vec![];
+        s.send(&mut pipe)?;
+        assert!(!pipe.windows(input.len()).any(|v| v == input.as_bytes()));
+        let current = Session::receive(&pipe[..], &v)?;
+        assert_eq!(
+            vault::open(&key, vault::REMINDER, &current.access.reminder.unwrap())?,
+            input.as_bytes()
+        );
+        assert!(Session::receive(&pipe[..pipe.len() - 1], &v).is_err());
         Ok(())
     }
 }

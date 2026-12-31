@@ -188,7 +188,7 @@ impl Db {
                 logs::write(&tx,&root,&m,access.key.as_ref().ok_or_else(||anyhow!("Missing log key"))?,&quota)?;
             } else {quota.check(&tx,0,0)?;}
             tx.commit()?;
-            if access.mode.files() && access.unlocked() {
+            if access.mode.files() && access.show_messages() {
                 println!("[{:?} ({}) / {:?} ({})] {}: {:?}",m.guild_name,m.guild,m.channel_name,m.channel,m.author,m.content);
             }
             Ok(true)
