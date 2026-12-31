@@ -10,9 +10,12 @@ mod history;
 mod insights;
 mod logs;
 mod names;
+mod performance;
+mod push;
 mod remote;
 mod restart;
 mod session;
+mod startup;
 mod supervisor;
 mod update;
 mod vault;
@@ -24,7 +27,20 @@ use tokio::{sync::RwLock, task::JoinSet};
 
 #[tokio::main]
 async fn main() -> Result<()> {
+    if std::env::args().nth(1).as_deref() == Some("--startup") {
+        std::env::set_current_dir(
+            std::env::current_exe()?
+                .parent()
+                .context("Missing install folder")?,
+        )?;
+    }
     match std::env::args().nth(1).as_deref() {
+        Some("--enable-startup") => return startup::configure(true),
+        Some("--disable-startup") => return startup::configure(false),
+        Some("--new-2fa") => {
+            session::generate();
+            return Ok(());
+        }
         Some("--restore") => return backup::restore(),
         Some("--version") => {
             println!("{}", env!("CARGO_PKG_VERSION"));
@@ -43,6 +59,7 @@ async fn main() -> Result<()> {
     let choice = match action.as_deref() {
         Some("--rollback") => Some(access::Mode::Website),
         Some("--logs") => Some(access::Mode::Viewer),
+        Some("--startup") => Some(startup::mode()?),
         Some("--resume-update" | "--worker") => None,
         _ => Some(access::Mode::choose()?),
     };
@@ -118,7 +135,12 @@ async fn main() -> Result<()> {
     }
     let cfg = Arc::new(cfg);
     std::fs::create_dir_all("data").context("Create private data directory")?;
-    let db = database::Db::configured("data/archive.sqlite", access.clone(), "Logs".into())?;
+    let db = database::Db::limited(
+        "data/archive.sqlite",
+        access.clone(),
+        "Logs".into(),
+        cfg.archive_limit_mb,
+    )?;
     let listener = if mode.web() {
         Some(tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, cfg.port)).await?)
     } else {
@@ -137,6 +159,9 @@ async fn main() -> Result<()> {
         return Ok(());
     }
     db.cleanup((*cfg).clone()).await?;
+    startup::remember(mode)?;
+    push::start();
+    push::version();
     history::started();
     if cfg.archive_all_servers {
         println!("Automatic archiving is ON for all visible server channels. Announce it in each server. Members can use !archive-optout.");
@@ -151,6 +176,7 @@ async fn main() -> Result<()> {
         tokio::spawn(desktop::monitor(statuses.clone(), updates.clone()));
     }
     let backups = backup::schedule(db.clone(), &secrets, cfg.backups);
+    tokio::spawn(performance::monitor(db.clone(), statuses.clone()));
     tokio::spawn(history::monitor(statuses.clone(), cfg.low_disk_mb));
     let mut tasks = JoinSet::new();
     if mode.files() {
@@ -162,7 +188,8 @@ async fn main() -> Result<()> {
             db.clone(),
             cfg.clone(),
             statuses.clone(),
-            session::Auth::new(secrets.dashboard, &session.seed),
+            session::Auth::new(secrets.dashboard, &session.seed)
+                .persistent(std::path::Path::new("data")),
             backups,
             mode,
             updates.clone(),

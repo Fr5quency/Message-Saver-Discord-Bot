@@ -11,6 +11,7 @@ pub struct Db {
     conn: Arc<Mutex<Connection>>,
     gate: Arc<Semaphore>,
     pub access: Access,
+    pub quota:Arc<crate::performance::Quota>,
     pub activity: Arc<tokio::sync::RwLock<()>>,
     root: PathBuf,
     pub changes:tokio::sync::watch::Sender<u64>,
@@ -110,12 +111,17 @@ impl Db {
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
         Self::configured(path,Access::new(crate::access::Mode::Website),"Logs".into())
     }
+    #[cfg(test)]
     pub fn configured(path:impl AsRef<Path>, access:Access, root:PathBuf)->Result<Self> {
+        Self::limited(path,access,root,0)
+    }
+    pub fn limited(path:impl AsRef<Path>, access:Access, root:PathBuf,limit:u64)->Result<Self> {
         let conn = Connection::open(path)?;
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
         conn.execute_batch("PRAGMA secure_delete=ON; PRAGMA journal_mode=DELETE;")?;
         conn.execute_batch(SCHEMA)?;
-        Ok(Self { changes:tokio::sync::watch::channel(0).0,access, root, conn: Arc::new(Mutex::new(conn)), gate: Arc::new(Semaphore::new(1)), activity: Arc::new(tokio::sync::RwLock::new(())) })
+        let quota=Arc::new(crate::performance::Quota::new(limit,&root,&conn)?);
+        Ok(Self { quota,changes:tokio::sync::watch::channel(0).0,access, root, conn: Arc::new(Mutex::new(conn)), gate: Arc::new(Semaphore::new(1)), activity: Arc::new(tokio::sync::RwLock::new(())) })
     }
 
     // One blocking database operation at a time; never perform SQLite I/O on async workers.
@@ -124,6 +130,7 @@ impl Db {
         let permit = self.gate.clone().acquire_owned().await?;
         let conn = self.conn.clone();
         let changes=self.changes.clone();
+        let quota=self.quota.clone();
         let root = self.root.clone();
         tokio::task::spawn_blocking(move || {
             let _permit = permit;
@@ -131,7 +138,7 @@ impl Db {
             let before=conn.total_changes();
             let result=f(&mut conn)?;
             if conn.total_changes()!=before{changes.send_replace(conn.total_changes());}
-            logs::drain(&conn,&root)?;
+            logs::drain(&conn,&root,&quota)?;
             Ok(result)
         }).await?
     }
@@ -156,6 +163,7 @@ impl Db {
     pub async fn insert(&self, m: MessageRow, cutoff: i64, automatic: bool) -> Result<bool> {
         let access=self.access.clone();
         let root=self.root.clone();
+        let quota=self.quota.clone();
         self.run(move |c| {
             let tx=c.transaction()?;
             let text=if access.mode.web() {m.content.as_str()} else {""};
@@ -177,8 +185,8 @@ impl Db {
             logs::remember(&tx,&root,&m)?;
             if access.mode.files() {
                 tx.execute("INSERT INTO log_files(id,guild,channel) VALUES(?1,?2,?3)",params![m.id,m.guild,m.channel])?;
-                logs::write(&tx,&root,&m,access.key.as_ref().ok_or_else(||anyhow!("Missing log key"))?)?;
-            }
+                logs::write(&tx,&root,&m,access.key.as_ref().ok_or_else(||anyhow!("Missing log key"))?,&quota)?;
+            } else {quota.check(&tx,0,0)?;}
             tx.commit()?;
             if access.mode.files() && access.unlocked() {
                 println!("[{:?} ({}) / {:?} ({})] {}: {:?}",m.guild_name,m.guild,m.channel_name,m.channel,m.author,m.content);
@@ -193,6 +201,7 @@ impl Db {
     }
     pub async fn edit_message(&self, guild: String, channel: String, id: String, content: String, edited: i64,attachments:Option<u32>) -> Result<()> {
         let root=self.root.clone();
+        let quota=self.quota.clone();
         let key=self.access.key.clone();
         self.run(move |c| {
             let tx=c.transaction()?;
@@ -200,6 +209,7 @@ impl Db {
             if let Some(count)=attachments{
                 tx.execute("UPDATE message_meta SET attachments=?1 WHERE id=?2 AND EXISTS(SELECT 1 FROM messages WHERE id=?2 AND guild=?3 AND channel=?4 AND edited<=?5)",params![count,id,guild,channel,edited])?;
             }
+            if changed>0 { quota.check(&tx,0,0)?; }
             if logs::tracked(&tx,&id)? {
                 let mut rows=tx.prepare("SELECT id,guild,channel,author,content,created,edited,bot,'','',
                     COALESCE((SELECT author_name FROM message_names WHERE id=messages.id),''),
@@ -213,7 +223,7 @@ impl Db {
                     m.edited=edited;
                     if changed==0 {tx.execute("UPDATE messages SET edited=?2 WHERE id=?1",params![id,edited])?;}
                     if let Some(key)=key {
-                        logs::write(&tx,&root,&m,&key)?;
+                        logs::write(&tx,&root,&m,&key,&quota)?;
                     } else {
                         // A website-only session cannot re-encrypt an older copy. Remove stale text.
                         tx.execute("UPDATE log_files SET deleted=1 WHERE id=?1",[&id])?;
@@ -346,7 +356,22 @@ mod tests {
         assert!(!data.windows(5).any(|w| w==b"hello"));
         String::from_utf8(crate::vault::open(db.access.key.as_ref().unwrap(),"31",&data).unwrap()).unwrap()
     }
-    fn cfg() -> Config { Config { public_dashboard:false,profiles:vec![],backups:None,desktop_notifications:None,terminal_lock_minutes:60,low_disk_mb:512,auto_update:false,save_dms:false,archive_all_servers:false,retention_days:7,port:8787,channels:vec![Channel{guild:"1".into(),channel:"2".into()}] } }
+    #[tokio::test]
+    async fn budget_rejects_growth_without_dropping_saved_messages() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let db = Db::limited(":memory:", unlocked(Mode::Both), root.path().into(), 1)?;
+        assert!(db.insert(message("100", now()), 0, true).await?);
+        let mut large = message("101", now());
+        large.content = "x".repeat(600_000);
+        assert!(db.insert(large, 0, true).await.is_err());
+        assert_eq!(db.count(0).await?, 1);
+        assert_eq!(db.quota.status()["blocked"], true);
+        assert!(db.insert(message("102", now()), 0, true).await?);
+        assert_eq!(db.count(0).await?, 2);
+        assert_eq!(db.quota.status()["blocked"], false);
+        Ok(())
+    }
+    fn cfg() -> Config { Config { archive_limit_mb:0, public_dashboard:false,profiles:vec![],backups:None,desktop_notifications:None,terminal_lock_minutes:60,low_disk_mb:512,auto_update:false,save_dms:false,archive_all_servers:false,retention_days:7,port:8787,channels:vec![Channel{guild:"1".into(),channel:"2".into()}] } }
     fn message(id:&str,created:i64) -> MessageRow { MessageRow{slot:1,days:7,attachments:Some(0),id:id.into(),guild:"1".into(),channel:"2".into(),author:"3".into(),author_name:"delta".into(),bot_name:"Recorder".into(),content:"hello".into(),created,edited:created,bot:"4".into(),guild_name:"Server".into(),channel_name:"general".into()} }
     async fn consent(db:&Db,ts:i64,active:bool,id:&str) { db.consent("1".into(),"2".into(),"3".into(),id.into(),ts,active).await.unwrap(); }
     #[tokio::test]

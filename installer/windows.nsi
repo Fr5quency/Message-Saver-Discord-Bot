@@ -1,7 +1,7 @@
 Unicode True
 !include "MUI2.nsh"
 !include "FileFunc.nsh"
-Name "Message Saver Bot V2.4.1"
+Name "Message Saver Bot V2.5.0"
 OutFile "MessageSaverBot-Setup.exe"
 InstallDir "$LOCALAPPDATA\MessageSaverBotV2"
 RequestExecutionLevel user
@@ -43,6 +43,7 @@ Section "Uninstall"
   Delete "$SMPROGRAMS\Message Saver Bot V2\Open Protected Logs.lnk"
   Delete "$SMPROGRAMS\Message Saver Bot V2\Open Setup Folder.lnk"
   RMDir "$SMPROGRAMS\Message Saver Bot V2"
+  Delete "$SMSTARTUP\Message Saver.lnk"
   Delete "$INSTDIR\discord_client.exe"
   Delete "$INSTDIR\.env.example"
   Delete "$INSTDIR\config.example.toml"

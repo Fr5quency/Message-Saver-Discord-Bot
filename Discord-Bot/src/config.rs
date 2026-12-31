@@ -38,6 +38,8 @@ pub struct Config {
     pub terminal_lock_minutes: u64,
     #[serde(default = "threshold")]
     pub low_disk_mb: u64,
+    #[serde(default)]
+    pub archive_limit_mb: u64,
     pub desktop_notifications: Option<bool>,
     pub backups: Option<bool>,
     pub retention_days: u32,
@@ -162,6 +164,9 @@ impl Config {
     pub fn validate(&self) -> Result<()> {
         if !(1..=30).contains(&self.retention_days) || self.port < 1024 {
             bail!("retention_days must be 1–30; port must be 1024–65535");
+        }
+        if self.archive_limit_mb > 1048576 {
+            bail!("Archive limit must be 0–1048576 MiB")
         }
         if !(1..=60).contains(&self.terminal_lock_minutes)
             || !(1..=1048576).contains(&self.low_disk_mb)

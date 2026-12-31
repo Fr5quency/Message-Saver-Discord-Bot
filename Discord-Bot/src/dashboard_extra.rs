@@ -65,7 +65,7 @@ pub(super) async fn diagnostics(State(a): State<App>) -> ApiResult {
     let backup = a.backups.lock().unwrap().state;
     Ok(Json(
         json!({"database":database,"config":config,"slots":slots,"backup":backup,
-        "available":insights::free(),"threshold":a.cfg.low_disk_mb}),
+        "available":insights::free(),"threshold":a.cfg.low_disk_mb,"tunnel":a.remote.status(),"quota":a.db.quota.status(),"factor":a.remote.auth.factor()}),
     )
     .into_response())
 }
@@ -97,6 +97,7 @@ fn render(original: &str, cfg: &Config) -> Result<String> {
             value(cfg.terminal_lock_minutes as i64),
         ),
         ("low_disk_mb", value(cfg.low_disk_mb as i64)),
+        ("archive_limit_mb", value(cfg.archive_limit_mb as i64)),
         ("archive_all_servers", value(cfg.archive_all_servers)),
         ("save_dms", value(cfg.save_dms)),
     ] {

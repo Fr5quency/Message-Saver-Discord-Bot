@@ -1,7 +1,72 @@
 'use strict';
 // Translate interface strings only. Archive content, user names, IDs and TOML
 // are never used as translation keys or sent to a translation service.
-const arabic=new Map(`Public dashboard|لوحة التحكم العامة
+const arabic=new Map(`Security|الأمان
+Remote access|الوصول عن بُعد
+Emergency lockdown|إغلاق طارئ
+Start maintenance|بدء الصيانة
+Resume public access|استئناف الوصول العام
+Maintenance|الصيانة
+Lockdown|إغلاق طارئ
+Remote connections are paused. Resume from Security on this device.|الاتصالات عن بُعد متوقفة. استأنفها من الأمان على هذا الجهاز.
+Maintenance closes remote access. Lockdown also signs out every local session. Bots keep running. Only the local dashboard can reopen access.|توقف الصيانة الوصول عن بُعد. ينهي الإغلاق الطارئ الجلسات المحلية أيضاً. تواصل البوتات العمل. يمكنك إعادة فتح الوصول من اللوحة المحلية فقط.
+Two-factor authentication|المصادقة الثنائية
+Require a six-digit authenticator code with your dashboard token for remote sign-ins. Set up on the host device.|اطلب رمز مصادقة من ستة أرقام مع رمز اللوحة عند الدخول عن بُعد. قم بالإعداد على الجهاز المضيف.
+Set up Google Authenticator|إعداد Google Authenticator
+Open Google Authenticator. Tap + and choose Enter a setup key.|افتح Google Authenticator واضغط + ثم اختر إدخال مفتاح الإعداد.
+For Account name, use Message Saver Dashboard.|اكتب Message Saver Dashboard في اسم الحساب.
+Enter the private key below and choose Time based. Tap Add.|أدخل المفتاح الخاص أدناه واختر مستند إلى الوقت ثم اضغط إضافة.
+Enter the six-digit code here within five minutes. Save your key privately for recovery.|أدخل الرمز المكوّن من ستة أرقام خلال خمس دقائق. احتفظ بالمفتاح في مكان آمن للاسترداد.
+Setup key|مفتاح الإعداد
+Verification code|رمز التحقق
+Verify and enable|تحقق وفعّل
+Cancel|إلغاء
+Authenticator code if enabled|رمز المصادقة إن كان مفعّلاً
+Check your token and authenticator code or sign in again.|تحقق من رمز اللوحة ورمز المصادقة أو سجّل الدخول مرة أخرى.
+Session manager|إدارة الجلسات
+IP at sign-in, device and last activity. Browsers can hide or misreport device models. Sessions expire after 24 hours idle or seven days total.|عنوان IP عند الدخول والجهاز وآخر نشاط. قد يخفي المتصفح طراز الجهاز أو يخطئ في تحديده. تنتهي الجلسة بعد 24 ساعة من الخمول أو سبعة أيام إجمالاً.
+Security activity|سجل الأمان
+Recent sign-ins, failures, rate limits and access changes. Device details are browser reports, not proof of identity.|عمليات الدخول والإخفاقات والقيود وتغييرات الوصول الأخيرة. بيانات الجهاز يرسلها المتصفح ولا تثبت الهوية.
+Startup and mobile alerts|بدء التشغيل وتنبيهات الهاتف
+Use --enable-startup or --disable-startup on the host. Set PUSHOVER_APP_TOKEN and PUSHOVER_USER_KEY in .env to receive private alerts. Restart after editing .env.|استخدم ‎--enable-startup أو ‎--disable-startup على المضيف. اضبط PUSHOVER_APP_TOKEN وPUSHOVER_USER_KEY في ‎.env لتلقي التنبيهات ثم أعد التشغيل.
+Send test alert|إرسال تنبيه تجريبي
+Fleet performance|أداء البوتات
+Daily averages from one-minute samples while the app runs. Missing days have no samples. Select a bar for its UTC date and value.|متوسطات يومية من عينات كل دقيقة أثناء التشغيل. لا توجد بيانات للأيام المفقودة. اختر عموداً لعرض التاريخ بالتوقيت العالمي والقيمة.
+7 days|٧ أيام
+30 days|٣٠ يوماً
+Archive limit in MiB · 0 for unlimited|حد الأرشيف بالميبي بايت · 0 بلا حد
+Archive limit|حد الأرشيف
+Archive nearly full|الأرشيف شبه ممتلئ
+Archive limit reached. New writes over the limit are skipped.|تم بلوغ حد الأرشيف. سيتم تخطي الكتابة التي تتجاوز الحد.
+Named tunnel|نفق ثابت
+Your permanent HTTPS address is connected.|عنوان HTTPS الدائم متصل.
+Active database and protected logs|قاعدة البيانات النشطة والسجلات المحمية
+Unlimited|بلا حد
+Last HTTPS check|آخر فحص HTTPS
+Desktop sign-in|بدء التشغيل عند تسجيل الدخول
+This session|هذه الجلسة
+Signed in|تسجيل الدخول
+Last active|آخر نشاط
+Revoke|إنهاء
+Local|محلي
+Remote|عن بُعد
+Sign-in|تسجيل دخول
+Failed sign-in|فشل تسجيل الدخول
+Login throttled|تقييد محاولات الدخول
+Sign out all devices and disable public access until you reopen it locally?|هل تريد إنهاء جميع الجلسات وتعطيل الوصول العام حتى تعيد فتحه محلياً؟
+Disconnect remote devices and pause public access?|هل تريد فصل الأجهزة البعيدة وإيقاف الوصول العام مؤقتاً؟
+Allow public access again if enabled in config.toml?|هل تريد استئناف الوصول العام إذا كان مفعلاً في config.toml؟
+Sign this session out?|هل تريد إنهاء هذه الجلسة؟
+Enabled. Use the next code for remote sign-in.|تم التفعيل. استخدم الرمز التالي للدخول عن بُعد.
+Test alert queued.|تمت إضافة تنبيه الاختبار إلى قائمة الإرسال.
+Keep the setup key private.|حافظ على سرية مفتاح الإعداد.
+Done|تم
+Verified|تم التحقق
+Backup verified|تم التحقق من النسخة الاحتياطية
+Session revoked|تم إنهاء الجلسة
+HTTPS check failed|فشل فحص HTTPS
+Uptime|مدة الاتصال
+Public dashboard|لوحة التحكم العامة
 PUBLIC DASHBOARD · HTTPS|لوحة التحكم العامة · HTTPS
 HTTPS active|اتصال HTTPS نشط
 HTTPS proxy|وكيل HTTPS
@@ -144,7 +209,7 @@ Enable browser alerts|تفعيل إشعارات المتصفح
 Disable browser alerts|إيقاف إشعارات المتصفح
 Software updates|تحديثات البرنامج
 Check for updates|البحث عن تحديثات
-Roll back to 2.4V|الرجوع إلى 2.4V
+Roll back to 2.4.1V|الرجوع إلى 2.4.1V
 Latest changelog|آخر التغييرات
 Configuration|إعدادات البرنامج
 Reload file|إعادة تحميل الملف
@@ -234,7 +299,7 @@ function localize(){
   const language=document.getElementById('language');
   language.textContent=rtl?'English':'العربية';language.lang=rtl?'en':'ar';
   if(!rtl)return;
-  document.querySelector('footer').textContent='Message Saver  /  2.4.1V  ·  لوحة محلية';
+  document.querySelector('footer').textContent='Message Saver  /  2.5.0V  ·  لوحة محلية';
   const nodes=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);
   while(nodes.nextNode()){
     const node=nodes.currentNode,key=node.data.trim().replace(/\s+/g,' ');

@@ -155,7 +155,13 @@ fn file(db: &Connection, root: &Path, g: &str, c: &str, id: &str) -> Result<Path
     };
     Ok(folder(root, g, c, &gn, &cn)?.join(format!("{stem}.txt.locked")))
 }
-pub fn write(db: &Connection, root: &Path, m: &MessageRow, key: &crate::vault::Key) -> Result<()> {
+pub fn write(
+    db: &Connection,
+    root: &Path,
+    m: &MessageRow,
+    key: &crate::vault::Key,
+    quota: &crate::performance::Quota,
+) -> Result<()> {
     let path = file(db, root, &m.guild, &m.channel, &m.id)?;
     let parent = path.parent().unwrap();
     fs::create_dir_all(parent)?;
@@ -166,7 +172,11 @@ pub fn write(db: &Connection, root: &Path, m: &MessageRow, key: &crate::vault::K
     );
     tmp.write_all(&crate::vault::seal(key, &m.id, plain.as_bytes())?)?;
     tmp.flush()?;
+    let old = path.metadata().map(|m| m.len()).unwrap_or(0);
+    let len = tmp.as_file().metadata()?.len();
+    quota.check(db, old, len)?;
     tmp.persist(path)?;
+    quota.replace(old, len);
     Ok(())
 }
 pub fn tracked(db: &Connection, id: &str) -> Result<bool> {
@@ -177,19 +187,21 @@ pub fn tracked(db: &Connection, id: &str) -> Result<bool> {
 }
 // A delete trigger queues all removals including retention, purge and opt-out.
 // Failed unlinks stay queued for another attempt after a restart.
-pub fn drain(db: &Connection, root: &Path) -> Result<()> {
+pub fn drain(db: &Connection, root: &Path, quota: &crate::performance::Quota) -> Result<()> {
     let mut stmt = db.prepare("SELECT id,guild,channel FROM log_files WHERE deleted=1")?;
     let mut cursor = stmt.query([])?;
     let mut failed = false;
     while let Some(row) = cursor.next()? {
         let (id, g, c): (String, String, String) = (row.get(0)?, row.get(1)?, row.get(2)?);
         let path = file(db, root, &g, &c, &id)?;
+        let old = path.metadata().map(|m| m.len()).unwrap_or(0);
         if let Err(e) = fs::remove_file(path) {
             if e.kind() != std::io::ErrorKind::NotFound {
                 failed = true;
                 continue;
             }
         }
+        quota.replace(old, 0);
         db.execute("DELETE FROM log_files WHERE id=?1", [id])?;
     }
     ensure!(!failed, "Some message files could not be removed");

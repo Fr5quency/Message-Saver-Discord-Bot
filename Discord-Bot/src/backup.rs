@@ -116,11 +116,37 @@ fn create(root: &Path, password: &str, stamp: i64, keep: usize) -> Result<()> {
     }
     put(out, &key, &mut seq, &[])?;
     out.sync_all()?;
+    // Verify the encrypted, flushed bytes before promoting or pruning a backup.
+    verify_snapshot(temp.path(), password, &dir)?;
     temp.persist_noclobber(dir.join(format!("archive-{stamp}.msbackup")))?;
     let files = snapshots(&dir)?;
     for (_, file) in files.iter().take(files.len().saturating_sub(keep)) {
         fs::remove_file(file)?;
     }
+    Ok(())
+}
+fn verify_snapshot(path: &Path, password: &str, parent: &Path) -> Result<()> {
+    let temp = tempfile::tempdir_in(parent)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(temp.path(), std::fs::Permissions::from_mode(0o700))?;
+    }
+    let copy = extract(path, password, temp.path())?;
+    crate::config::Config::parse(&fs::read_to_string(copy.join("config.toml"))?)?;
+    let db = rusqlite::Connection::open_with_flags(
+        copy.join("data/archive.sqlite"),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )?;
+    ensure!(
+        db.query_row("PRAGMA integrity_check(1)", [], |row| row
+            .get::<_, String>(0))?
+            == "ok",
+        "Backup integrity check failed"
+    );
+    db.prepare("SELECT id FROM messages LIMIT 0")?;
+    drop(db);
+    temp.close()?;
     Ok(())
 }
 fn extract(source: &Path, password: &str, parent: &Path) -> Result<PathBuf> {
@@ -255,11 +281,15 @@ pub fn schedule(db: Db, secrets: &crate::config::Secrets, enabled: Option<bool>)
             match result {
                 Ok(last) => {
                     let mut s = shared.lock().unwrap();
-                    if s.last != last && last.is_some_and(|t| now() - t < 3) {
-                        crate::history::event("Backup saved", "", "");
+                    if s.state == "Saving" {
+                        crate::history::event("Backup verified", "", "");
                     }
                     s.last = last;
-                    s.state = "Scheduled";
+                    s.state = if s.state == "Saving" || s.state == "Verified" {
+                        "Verified"
+                    } else {
+                        "Scheduled"
+                    };
                 }
                 Err(_) => {
                     shared.lock().unwrap().state = "Failed · retry in one minute";
@@ -283,8 +313,13 @@ mod tests {
         fs::create_dir(root.join("data"))?;
         fs::create_dir_all(root.join("Logs/g/c"))?;
         fs::write(root.join("Logs/g/c/1.txt.locked"), b"locked")?;
-        fs::write(root.join("data/archive.sqlite"), vec![42u8; BLOCK + 123])?;
-        fs::write(root.join("config.toml"), "private example")?;
+        rusqlite::Connection::open(root.join("data/archive.sqlite"))?.execute_batch(
+            "CREATE TABLE messages(id BLOB); INSERT INTO messages VALUES(zeroblob(280000))",
+        )?;
+        fs::write(
+            root.join("config.toml"),
+            "port=8787\nretention_days=7\n# private example",
+        )?;
         fs::write(root.join(".env"), "never copy")?;
         create(root, "example", 1, 1)?;
         create(root, "example", 2, 1)?;
@@ -296,10 +331,13 @@ mod tests {
         let dest = extract(file, "example", root)?;
         assert_eq!(
             fs::read(dest.join("data/archive.sqlite"))?,
-            vec![42u8; BLOCK + 123]
+            fs::read(root.join("data/archive.sqlite"))?
         );
         assert!(!dest.join(".env").exists());
         assert_eq!(fs::read(dest.join("Logs/g/c/1.txt.locked"))?, b"locked");
+        fs::write(root.join("data/archive.sqlite"), b"damaged")?;
+        assert!(create(root, "example", 3, 1).is_err());
+        assert!(file.is_file());
         let mut raw = fs::read(file)?;
         assert!(!raw.windows(15).any(|s| s == b"private example"));
         raw.pop();

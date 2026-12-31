@@ -1,4 +1,4 @@
-# Message Saver 2.4.1V. Keep these settings above any channel blocks.
+# Message Saver 2.5.0V. Keep these settings above any channel blocks.
 # false = selected channels with member opt-in. No list means no server recording.
 # true = every visible server channel. Obtain approval and notify members first.
 # Switching back removes stored server messages outside the selected list.
@@ -19,6 +19,8 @@ Enforce-Public-dashboard = "On"
 # Optional settings. Omit backups and desktop_notifications to use .env.
 terminal_lock_minutes = 60
 low_disk_mb = 512
+# 0 = unlimited. Counts active SQLite pages and protected logs, excluding backups.
+archive_limit_mb = 0
 # backups = true
 # desktop_notifications = true
 

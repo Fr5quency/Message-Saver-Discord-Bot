@@ -1,6 +1,6 @@
 #[path = "dashboard_extra.rs"]
 mod extra;
-use crate::session::Auth;
+use crate::session::{Auth, Grant};
 use crate::{
     bot::Statuses,
     config::{valid_id, Config},
@@ -67,42 +67,57 @@ async fn security(State(a): State<App>, mut req: Request, next: Next) -> Respons
     };
     let auth = if public { &a.remote.auth } else { &a.auth };
     let stats_request = req.method() == axum::http::Method::GET && req.uri().path() == "/api/stats";
+    let mut new_session = None;
     if req.uri().path().starts_with("/api/") {
-        let token = req
-            .headers()
+        let h = req.headers();
+        let token = h
             .get(header::AUTHORIZATION)
             .and_then(|v| v.to_str().ok())
-            .and_then(|v| v.strip_prefix("Bearer "));
-        if public {
-            if let Err(code) = a
-                .remote
-                .authorize(req.headers(), token.unwrap_or(""), stats_request)
-            {
-                return if code == 429 {
-                    (
+            .and_then(|v| v.strip_prefix("Bearer "))
+            .unwrap_or("");
+        let grant = if public {
+            match a.remote.authorize(h, token, stats_request) {
+                Ok(g) => g,
+                Err(429) => {
+                    return (
                         StatusCode::TOO_MANY_REQUESTS,
                         [(header::RETRY_AFTER, "60")],
                         "Too many attempts. Try again in one minute.",
                     )
                         .into_response()
-                } else {
-                    (StatusCode::UNAUTHORIZED, "Invalid dashboard token").into_response()
-                };
+                }
+                Err(_) => {
+                    return (
+                        StatusCode::UNAUTHORIZED,
+                        "Check the dashboard token and authenticator code.",
+                    )
+                        .into_response()
+                }
             }
-            // Poll on public connections. Quick Tunnels lack SSE support and
-            // a long-lived response could continue after public access is off.
-            if req.uri().path() == "/api/stream" {
-                return StatusCode::NOT_FOUND.into_response();
+        } else if let Some(g) = auth
+            .resume(token)
+            .or_else(|| auth.login(token, h, stats_request))
+        {
+            g
+        } else {
+            if stats_request && !token.is_empty() {
+                crate::history::event("Failed sign-in", "", &crate::session::source(h, false))
             }
-        } else if !token.is_some_and(|s| auth.allows(s, stats_request)) {
             return (StatusCode::UNAUTHORIZED, "Invalid dashboard token").into_response();
+        };
+        if public && req.uri().path() == "/api/stream" {
+            return StatusCode::NOT_FOUND.into_response();
         }
+        if stats_request {
+            new_session = Some(grant.bearer.clone());
+        }
+        req.extensions_mut().insert(grant);
         req.extensions_mut().insert(auth.clone());
     }
     let _active = a.db.activity.read().await;
     let mut res = next.run(req).await;
-    if stats_request && res.status().is_success() {
-        let mut session = HeaderValue::from_str(auth.browser()).expect("ASCII session");
+    if let Some(credential) = new_session.filter(|_| res.status().is_success()) {
+        let mut session = HeaderValue::from_str(&credential).expect("ASCII session");
         session.set_sensitive(true);
         res.headers_mut().insert("x-ms-session", session);
     }
@@ -117,6 +132,7 @@ async fn security(State(a): State<App>, mut req: Request, next: Next) -> Respons
             HeaderValue::from_static("noindex, nofollow, noarchive"),
         );
     }
+    h.insert("accept-ch", HeaderValue::from_static("Sec-CH-UA-Model"));
     h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     h.insert(
         header::X_CONTENT_TYPE_OPTIONS,
@@ -130,12 +146,106 @@ async fn security(State(a): State<App>, mut req: Request, next: Next) -> Respons
     );
     res
 }
+async fn security_report(
+    State(a): State<App>,
+    axum::Extension(g): axum::Extension<Grant>,
+) -> ApiResult {
+    let events = crate::history::entries()
+        .into_iter()
+        .filter(|e| {
+            matches!(
+                e.kind.as_str(),
+                "Sign-in"
+                    | "Authenticator enabled"
+                    | "Failed sign-in"
+                    | "Login throttled"
+                    | "Emergency lockdown"
+                    | "Maintenance"
+                    | "Public access resumed"
+                    | "Session revoked"
+                    | "HTTPS check failed"
+                    | "Tunnel unavailable"
+                    | "Tunnel connected"
+                    | "Push delivery failed"
+            )
+        })
+        .take(50)
+        .collect::<Vec<_>>();
+    Ok(Json(json!({"current":g.id,"public":g.public,"local":a.auth.list(),"remote":a.remote.auth.list(),"factor":a.remote.auth.factor(),"pause":crate::remote::paused(),"push":crate::push::enabled(),"events":events,"startup":crate::startup::installed(),"tunnel":a.remote.status()})).into_response())
+}
+#[derive(Deserialize)]
+struct Action {
+    action: String,
+    id: Option<String>,
+    code: Option<String>,
+}
+async fn security_action(
+    State(a): State<App>,
+    axum::Extension(g): axum::Extension<Grant>,
+    Json(req): Json<Action>,
+) -> ApiResult {
+    let denied = (StatusCode::FORBIDDEN, "Use the local dashboard");
+    let bad = (StatusCode::BAD_REQUEST, "Unknown action");
+    match req.action.as_str() {
+        "pair" | "verify" if g.public => return Err(denied),
+        "pair" if !g.public => {
+            let key = a.remote.auth.start_pairing(&g.id).ok_or(denied)?;
+            return Ok(Json(json!({"key":key})).into_response());
+        }
+        "verify" if !g.public && !g.id.is_empty() => {
+            a.remote
+                .auth
+                .finish_pairing(&g.id, req.code.as_deref().unwrap_or(""))
+                .map_err(|_| {
+                    (
+                        StatusCode::BAD_REQUEST,
+                        "Check the code, device clocks and setup expiry.",
+                    )
+                })?;
+            crate::history::event("Authenticator enabled", "", "Local");
+        }
+        "logout" | "revoke" => {
+            let id = if req.action == "logout" {
+                &g.id
+            } else {
+                req.id.as_ref().ok_or(bad)?
+            };
+            if id.is_empty() {
+                return Err(bad);
+            }
+            if !(a.remote.auth.revoke(Some(id)) || (!g.public && a.auth.revoke(Some(id)))) {
+                return Err(denied);
+            }
+            if req.action == "revoke" {
+                crate::history::event("Session revoked", "", "")
+            }
+        }
+        "maintenance" | "resume" | "lockdown" => {
+            if (req.action == "resume" || crate::remote::paused() == Some("lockdown")) && g.public {
+                return Err(denied);
+            }
+            a.remote.pause(&req.action).map_err(internal)?;
+            let event = match req.action.as_str() {
+                "lockdown" => {
+                    a.auth.revoke(None);
+                    "Emergency lockdown"
+                }
+                "maintenance" => "Maintenance",
+                _ => "Public access resumed",
+            };
+            crate::history::event(event, "", "");
+        }
+        "test" if !g.public && crate::push::enabled() => crate::push::notice("Push test", ""),
+        _ => return Err(bad),
+    }
+    Ok(Json(json!({"ok":true})).into_response())
+}
 async fn stats(State(a): State<App>) -> ApiResult {
     let count = a.db.count(cutoff(&a)).await.map_err(internal)?;
     let bots = a.statuses.read().await.clone();
     let revision = a.db.revision().await.map_err(internal)?;
     let backup = a.backups.lock().unwrap().clone();
-    Ok(Json(json!({"public_dashboard":a.remote.status(),"low_disk":crate::insights::free().is_some_and(|n|n<a.cfg.low_disk_mb*1048576),"backup":backup,"time":now(),"revision":revision,"release":a.updates.info(),"update":a.updates.status(),"count":count,"bots":bots,"retention_days":a.cfg.retention_days,"channels":a.cfg.channels.len(),"archive_all_servers":a.cfg.archive_all_servers})).into_response())
+    Ok(Json(json!({"quota":a.db.quota.status(),"public_dashboard":a.remote.status(),"low_disk":crate::insights::free().is_some_and(|n|n<a.cfg.low_disk_mb*1048576),"backup":backup,"time":now(),"revision":revision,"release":a.updates.info(),"update":a.updates.status(),"count":count,"bots":bots,"retention_days":a.cfg.retention_days,"channels":a.cfg.channels.len(),"archive_all_servers":a.cfg.archive_all_servers})).into_response())
 }
 async fn messages(State(a): State<App>, Query(f): Query<Filter>) -> ApiResult {
     validate(&f)?;
@@ -455,10 +565,18 @@ pub async fn serve(
         .route(
             "/api/reload",
             post(
-                |axum::Extension(auth): axum::Extension<Arc<Auth>>| async move {
-                    auth.ticket().map(Json).ok_or(StatusCode::TOO_MANY_REQUESTS)
+                |axum::Extension(auth): axum::Extension<Arc<Auth>>,
+                 axum::Extension(g): axum::Extension<Grant>| async move {
+                    auth.ticket(&g.bearer)
+                        .map(Json)
+                        .ok_or(StatusCode::TOO_MANY_REQUESTS)
                 },
             ),
+        )
+        .route("/api/security", get(security_report).post(security_action))
+        .route(
+            "/api/performance",
+            get(|| async { Json(crate::performance::series()) }),
         )
         .route("/api/stream", get(extra::stream))
         .route("/api/explorer", get(extra::explorer))
@@ -496,7 +614,7 @@ pub async fn serve(
     }
     tokio::select! {
         result=axum::serve(listener,app).into_future()=>result?,
-        _=remote.manage(a.cfg.port,a.cfg.public_dashboard)=>anyhow::bail!("Dashboard manager stopped")
+        _=remote.manage(a.cfg.port)=>anyhow::bail!("Dashboard manager stopped")
     }
     Ok(())
 }

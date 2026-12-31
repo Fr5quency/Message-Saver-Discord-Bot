@@ -21,6 +21,8 @@ use tokio::{
 pub struct Status {
     pub state: &'static str,
     pub url: Option<String>,
+    pub failures: u8,
+    pub checked: Option<i64>,
 }
 type Attempts = HashMap<Option<IpAddr>, (Instant, u8)>;
 
@@ -29,6 +31,7 @@ pub struct Remote {
     status: Arc<Mutex<Status>>,
     pub auth: Arc<Auth>,
     limits: Arc<Mutex<Attempts>>,
+    wake: Arc<tokio::sync::Notify>,
 }
 impl Remote {
     pub fn new(local: &Auth) -> Self {
@@ -36,16 +39,24 @@ impl Remote {
             status: Arc::new(Mutex::new(Status {
                 state: "local",
                 url: None,
+                failures: 0,
+                checked: None,
             })),
             auth: Arc::new(local.public_scope()),
             limits: Default::default(),
+            wake: Default::default(),
         }
     }
     pub fn status(&self) -> Status {
         self.status.lock().unwrap().clone()
     }
     fn set(&self, state: &'static str, url: Option<String>) {
-        *self.status.lock().unwrap() = Status { state, url };
+        *self.status.lock().unwrap() = Status {
+            state,
+            url,
+            failures: 0,
+            checked: None,
+        };
     }
     // Separate the local and public authorities. No wildcard hosts or trust
     // in X-Forwarded-Host. A proxy must replace X-Forwarded-Proto itself.
@@ -55,6 +66,9 @@ impl Remote {
         }
         let host = headers.get(header::HOST)?.to_str().ok()?;
         let public = host != format!("127.0.0.1:{port}");
+        if public && paused().is_some() {
+            return None;
+        }
         let origin = if public {
             let url = format!("https://{host}");
             if self.status.lock().unwrap().url.as_deref() != Some(&url)
@@ -88,30 +102,27 @@ impl Remote {
         }
         Some(public)
     }
-    pub fn authorize(&self, headers: &HeaderMap, value: &str, stats: bool) -> Result<(), u16> {
-        // CF-Connecting-IP is supplied by the Quick Tunnel edge. Other proxies
-        // share one bucket so callers cannot choose arbitrary client IDs.
-        let key = if self.status.lock().unwrap().state == "quick" {
-            headers
-                .get("cf-connecting-ip")
-                .and_then(|v| v.to_str().ok()?.parse().ok())
-        } else {
-            None
-        };
+    pub fn authorize(
+        &self,
+        headers: &HeaderMap,
+        value: &str,
+        stats: bool,
+    ) -> Result<crate::session::Grant, u16> {
+        let key = crate::session::address(headers, true);
         let now = Instant::now();
         let mut limits = self.limits.lock().unwrap();
         let blocked = limits.get(&key).is_some_and(|(start, n)| {
             now.duration_since(*start) < Duration::from_secs(60) && *n >= 10
         });
         // Continue serving already signed-in users during a lockout.
-        if self.auth.is_browser(value) {
-            return Ok(());
+        if let Some(session) = self.auth.resume(value) {
+            return Ok(session);
         }
         if blocked {
             return Err(429);
         }
-        if self.auth.allows(value, stats) {
-            return Ok(());
+        if let Some(session) = self.auth.login(value, headers, stats) {
+            return Ok(session);
         }
         if !value.is_empty() {
             if limits.len() >= 1024 {
@@ -125,36 +136,92 @@ impl Remote {
                 *bucket = (now, 0);
             }
             bucket.1 += 1;
+            crate::history::event(
+                if bucket.1 == 10 {
+                    "Login throttled"
+                } else {
+                    "Failed sign-in"
+                },
+                "",
+                &crate::session::source(headers, true),
+            );
         }
         Err(401)
     }
-    pub async fn manage(self, port: u16, enabled: bool) {
+    pub fn pause(&self, mode: &str) -> Result<()> {
+        use std::io::Write;
+        match mode {
+            "resume" => {
+                if std::path::Path::new(PAUSE).try_exists()? {
+                    std::fs::remove_file(PAUSE)?;
+                }
+            }
+            "maintenance" | "lockdown" => {
+                let mut tmp = tempfile::NamedTempFile::new_in("data")?;
+                write!(tmp, "{mode}")?;
+                tmp.as_file().sync_all()?;
+                tmp.persist(PAUSE)?;
+                self.set(
+                    if mode == "lockdown" {
+                        "lockdown"
+                    } else {
+                        "maintenance"
+                    },
+                    None,
+                );
+                self.auth.revoke(None);
+            }
+            _ => anyhow::bail!("Unknown mode"),
+        }
+        self.wake.notify_one();
+        Ok(())
+    }
+    pub async fn manage(self, port: u16) {
         let custom = std::env::var("PUBLIC_DASHBOARD_URL").unwrap_or_default();
-        let mut active = enabled;
+        let file = std::env::var("CLOUDFLARE_TUNNEL_TOKEN_FILE").unwrap_or_default();
         loop {
-            if !active {
-                self.set("local", None);
-                changed(false).await;
-                active = true;
+            let mode = policy().await;
+            if mode != "active" {
+                self.set(mode, None);
+                self.auth.revoke(None);
+                tokio::select! {_=changed(mode)=>{},_=self.wake.notified()=>{}}
+                continue;
             }
             tokio::select! {
-                _=changed(true)=>{active=false;}
-                _=self.connect(port,custom.trim())=>{}
+             _=changed(mode)=>{},
+             _=self.wake.notified()=>{},
+             _=self.connect(port,custom.trim(),file.trim())=>{}
             }
         }
     }
-    async fn connect(&self, port: u16, custom: &str) {
-        if !custom.is_empty() {
-            match origin(custom) {
-                Some(url) => self.set("fixed", Some(url)),
-                None => self.set("invalid", None),
-            }
+    async fn connect(&self, port: u16, custom: &str, file: &str) {
+        let target = origin(custom);
+        if (!custom.is_empty() || !file.is_empty()) && target.is_none() {
+            self.set("invalid", None);
             return std::future::pending().await;
+        }
+        if let (Some(url), true) = (target.as_ref(), file.is_empty()) {
+            self.set("fixed", Some(url.clone()));
+            self.watchdog(url, false).await;
+            return;
         }
         let mut delay = 5;
         loop {
             self.set("starting", None);
-            let result = self.quick(port).await;
+            let result = async {
+                let named = if let Some(url) = &target {
+                    let path = std::fs::canonicalize(file)?;
+                    ensure!(path.is_file(), "Missing tunnel credentials");
+                    Some((url.clone(), path))
+                } else {
+                    None
+                };
+                self.tunnel(helper().await?, port, named).await
+            }
+            .await;
+            if self.status().url.is_some() {
+                delay = 5
+            }
             self.set(
                 if cfg!(target_os = "android") && result.is_err() {
                     "termux"
@@ -163,14 +230,60 @@ impl Remote {
                 },
                 None,
             );
+            crate::history::event("Tunnel unavailable", "", "Retrying automatically");
             sleep(Duration::from_secs(delay)).await;
             delay = (delay * 2).min(300);
         }
     }
-    async fn quick(&self, port: u16) -> Result<()> {
-        self.tunnel(helper().await?, port).await
+    async fn watchdog(&self, url: &str, managed: bool) {
+        let Ok(client) = reqwest::Client::builder()
+            .https_only(true)
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(Duration::from_secs(12))
+            .build()
+        else {
+            return;
+        };
+        loop {
+            sleep(Duration::from_secs(60)).await;
+            // No credentials or archive requests leave the host during a probe.
+            let ok = async {
+                let mut response = client.get(format!("{url}/version")).send().await.ok()?;
+                if !response.status().is_success() {
+                    return None;
+                }
+                let mut v = Vec::new();
+                while let Some(chunk) = response.chunk().await.ok()? {
+                    if v.len() + chunk.len() > 64 {
+                        return None;
+                    }
+                    v.extend_from_slice(&chunk)
+                }
+                Some(v == env!("CARGO_PKG_VERSION").as_bytes())
+            }
+            .await
+            .unwrap_or(false);
+            let mut status = self.status.lock().unwrap();
+            status.checked = Some(crate::database::now());
+            let last = status.failures;
+            status.failures = if ok { 0 } else { last.saturating_add(1) };
+            if ok && last >= 3 {
+                crate::history::event("Tunnel recovered", "", "");
+            }
+            if status.failures == 3 {
+                crate::history::event("HTTPS check failed", "", "Check proxy, DNS and certificate");
+                if managed {
+                    return;
+                }
+            }
+        }
     }
-    async fn tunnel(&self, helper: PathBuf, port: u16) -> Result<()> {
+    async fn tunnel(
+        &self,
+        helper: PathBuf,
+        port: u16,
+        named: Option<(String, PathBuf)>,
+    ) -> Result<()> {
         let home = tempfile::tempdir()?;
         let mut command = Command::new(helper);
         command
@@ -179,14 +292,13 @@ impl Remote {
             .env("HOME", home.path())
             .env("USERPROFILE", home.path())
             .env("TUNNEL_TRANSPORT_PROTOCOL", "http2")
-            .args([
-                "tunnel",
-                "--no-autoupdate",
-                "--metrics",
-                "127.0.0.1:0",
-                "--url",
-            ])
-            .arg(format!("http://127.0.0.1:{port}"))
+            .args(["tunnel", "--no-autoupdate", "--metrics", "127.0.0.1:0"]);
+        if let Some((_, file)) = &named {
+            command.args(["run", "--token-file"]).arg(file);
+        } else {
+            command.arg("--url").arg(format!("http://127.0.0.1:{port}"));
+        }
+        command
             .kill_on_drop(true)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -229,7 +341,7 @@ impl Remote {
             BufReader::new(child.stderr.take().context("Tunnel output unavailable")?).lines();
         let _process = HelperProcess(Some(child));
         let url = timeout(Duration::from_secs(70), async {
-            let mut address = None;
+            let mut address = named.as_ref().map(|(url, _)| url.clone());
             let mut connected = false;
             while let Some(line) = lines.next_line().await? {
                 if address.is_none() {
@@ -245,9 +357,16 @@ impl Remote {
                 .context("No public connection")
         })
         .await??;
-        self.set("quick", Some(url));
-        // Consume logs without copying URLs, headers or errors to the terminal.
-        while lines.next_line().await?.is_some() {}
+        self.set(
+            if named.is_some() { "named" } else { "quick" },
+            Some(url.clone()),
+        );
+        crate::history::event("Tunnel connected", "", "");
+        crate::push::address(&url);
+        tokio::select! {
+            result=async {while lines.next_line().await?.is_some(){} Ok::<(),std::io::Error>(())}=>result?,
+            _=self.watchdog(&url,true)=>{}
+        }
         Ok(())
     }
 }
@@ -296,15 +415,32 @@ fn guard_process(child: &tokio::process::Child) -> Result<std::os::windows::io::
     }
 }
 
-async fn changed(current: bool) {
+const PAUSE: &str = "data/public-pause";
+pub fn paused() -> Option<&'static str> {
+    match std::fs::read_to_string(PAUSE) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Ok(v) if v == "maintenance" => Some("maintenance"),
+        _ => Some("lockdown"),
+    }
+}
+async fn policy() -> &'static str {
+    tokio::task::spawn_blocking(|| {
+        if let Some(p) = paused() {
+            return p;
+        }
+        if Config::settings().is_ok_and(|cfg| cfg.public_dashboard) {
+            "active"
+        } else {
+            "local"
+        }
+    })
+    .await
+    .unwrap_or("local")
+}
+async fn changed(current: &str) {
     loop {
         sleep(Duration::from_secs(2)).await;
-        let next = tokio::task::spawn_blocking(Config::settings)
-            .await
-            .ok()
-            .and_then(Result::ok);
-        // An invalid or unreadable config must never start a public route.
-        if next.is_some_and(|cfg| cfg.public_dashboard) != current {
+        if policy().await != current {
             return;
         }
     }
@@ -500,16 +636,15 @@ mod tests {
         let local = Auth::new("secret".into(), &[7; 32]);
         let r = Remote::new(&local);
         let headers = HeaderMap::new();
-        assert!(!local.allows(r.auth.browser(), true));
-        assert!(!r.auth.allows(local.browser(), true));
-        assert!(r.authorize(&headers, "secret", true).is_ok());
-        assert_eq!(r.authorize(&headers, "", true), Err(401));
+        let session = r.authorize(&headers, "secret", true).unwrap();
+        assert!(local.resume(&session.bearer).is_none());
+        assert_eq!(r.authorize(&headers, "", true).err(), Some(401));
         for _ in 0..10 {
-            assert_eq!(r.authorize(&headers, "invalid", true), Err(401));
+            assert_eq!(r.authorize(&headers, "invalid", true).err(), Some(401));
         }
-        assert_eq!(r.authorize(&headers, "invalid", true), Err(429));
-        assert!(local.allows("secret", true));
-        assert!(r.authorize(&headers, r.auth.browser(), true).is_ok());
+        assert_eq!(r.authorize(&headers, "invalid", true).err(), Some(429));
+        assert!(local.login("secret", &headers, true).is_some());
+        assert!(r.authorize(&headers, &session.bearer, true).is_ok());
     }
 
     #[cfg(target_os = "linux")]
@@ -537,7 +672,7 @@ exec /bin/sleep 15
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700)).unwrap();
         let remote = Remote::new(&Auth::new("secret".into(), &[4; 32]));
         let worker = remote.clone();
-        let task = tokio::spawn(async move { worker.tunnel(script, 8787).await });
+        let task = tokio::spawn(async move { worker.tunnel(script, 8787, None).await });
         timeout(Duration::from_secs(5), async {
             while std::fs::read_to_string(&pid).unwrap_or_default().is_empty() {
                 if task.is_finished() {

@@ -36,7 +36,9 @@ async function subscribe(g){
 }
 
 function resetTools(){
-  showRemote(null);
+  showRemote(null);clearPairing();showQuota(null);
+  for(const id of ['devices','audit','probe','securityMode','services','factorState','securityNote','trends','trendDetail'])$(id).replaceChildren();
+  $('loginCode').value='';
   stopStream();pendingFeed=null;
   for(const id of ['events','checks','tree','profiles','serverSizes'])$(id).replaceChildren();
   $('visual').reset();$('visual').hidden=true;$('raw').open=false;$('diskWarning').hidden=true;
@@ -108,12 +110,15 @@ async function diagnose(){
   check('Configuration',r.config,'Review config.toml and bot slots');
   check('Disk free',r.available!=null&&r.available>=r.threshold*1048576,'Check free space');
   line(el,tr('Backups'),tr(r.backup));
+  if(r.tunnel)check('HTTPS connection',!['invalid','termux','retry'].includes(r.tunnel.state)&&r.tunnel.failures<3,'Check network, DNS, HTTPS proxy or cloudflared.');
+  if(r.factor==='Invalid')check('Two-factor authentication',false,'Check the Base32 secret on the host.');
+  if(r.quota?.blocked)check('Archive limit',false,'Increase the archive limit or free space.');
   for(const b of r.slots){
     const details=[b.error,...b.notes].filter(Boolean).map(tr);
     line(el,'#'+b.slot+' · '+tr(b.state),details.join(' · ')||tr('No cached warnings'));
   }
 }
-const numbers=['port','retention_days','terminal_lock_minutes','low_disk_mb'];
+const numbers=['archive_limit_mb','port','retention_days','terminal_lock_minutes','low_disk_mb'];
 const flags=['Enforce-Public-dashboard','auto-update','archive_all_servers','save_dms'];
 const optional=['desktop_notifications','backups'];
 function profile(p){
@@ -172,6 +177,9 @@ function showRemote(remote){
   link.hidden=button.hidden=!valid;
   if(link.value!==(valid?remote.url:''))link.value=valid?remote.url:'';
   const messages={
+    named:['Named tunnel','Your permanent HTTPS address is connected.'],
+    maintenance:['Maintenance','Remote connections are paused. Resume from Security on this device.'],
+    lockdown:['Lockdown','Remote connections are paused. Resume from Security on this device.'],
     quick:['HTTPS active','Temporary Cloudflare link. Copy it before leaving. It may change after a restart. Keep your token private.'],
     fixed:['HTTPS proxy','Use your configured HTTPS address. Check it from another device before leaving.'],
     starting:['Connecting','Preparing the HTTPS tunnel. Your local dashboard is available.'],
@@ -182,10 +190,12 @@ function showRemote(remote){
   };
   const [state,hint]=messages[remote?.state]||messages.local;
   $('remoteState').textContent=remote?tr(state):'';
+  if(remote?.failures>=3)$('remoteState').textContent=tr('HTTPS check failed');
   $('remoteState').classList.toggle('online',!!valid);
   $('remoteHint').textContent=remote?tr(hint):'';
 }
 function setupTools(){
+  setupSecurity();
   if(location.protocol==='https:'){
     $('loginLocation').textContent=tr('PUBLIC DASHBOARD · HTTPS');
     document.querySelector('footer').textContent='Message Saver  /  '+build+'V  ·  '+tr('Public dashboard');
@@ -213,4 +223,107 @@ function setupTools(){
     e.preventDefault();$('install').hidden=false;
     $('install').onclick=async()=>{$('install').hidden=true;await e.prompt();};
   });
+}
+
+function clearPairing(){
+  $('secret').value='';$('verifyCode').value='';$('setupFactor').hidden=true;
+  clearTimeout(clearPairing.expiry);
+}
+function showQuota(q){
+  $('limitWarning').hidden=true;$('limitWarning').textContent='';$('budget').textContent='';
+  if(!q)return;
+  $('budget').textContent=tr('Active database and protected logs')+' · '+formatBytes(q.used)+' / '+(q.limit?formatBytes(q.limit):tr('Unlimited'));
+  if(q.limit&&(q.blocked||q.used>=.9*q.limit)){
+    $('limitWarning').hidden=false;
+    $('limitWarning').textContent=tr(q.blocked?'Archive limit reached. New writes over the limit are skipped.':'Archive nearly full')+' · '+$('budget').textContent;
+  }
+}
+async function loadSecurity(){
+  const g=generation,r=await (await api('/api/security')).json();
+  if(g!==generation||$('security').hidden)return;
+  const {tunnel:t}=r;
+  $('factorState').textContent=tr(r.factor);
+  $('factorState').classList.toggle('online',r.factor==='On');
+  $('pair').hidden=r.public||r.factor!=='Off'||!$('setupFactor').hidden;
+  $('testPush').hidden=r.public||!r.push;
+  $('securityMode').textContent=tr(r.pause==='lockdown'?'Lockdown':r.pause?'Maintenance':t.url?'HTTPS active':'Local only');
+  $('probe').textContent=tr('Last HTTPS check')+' · '+(t.checked?when(t.checked)+' · '+tr(t.failures?'Failed':'Passed'):'—');
+  $('maintenance').textContent=tr(r.pause?'Resume public access':'Start maintenance');
+  $('maintenance').onclick=()=>act(r.pause?'resume':'maintenance');
+  $('maintenance').disabled=r.public&&!!r.pause;
+  $('services').replaceChildren();
+  line($('services'),tr('Desktop sign-in'),tr(r.startup?'On':'Off'));
+  line($('services'),'Pushover',tr(r.push?'On':'Off'));
+  const devices=$('devices');devices.replaceChildren();
+  for(const [type,rows] of [['Local',r.local],['Remote',r.remote]]){
+    for(const d of rows.sort((a,b)=>b.last-a.last)){
+      const me=d.id===r.current;
+      const item=line(devices,tr(type)+' · '+d.label+(me?' · '+tr('This session'):''),d.ip);
+      item.append(label(tr('Signed in')+' '+when(d.started)+' · '+tr('Last active')+' '+when(d.last),'entryInfo'));
+      if(!me&&(!r.public||type==='Remote')){
+        const b=document.createElement('button');b.textContent=tr('Revoke');
+        b.onclick=()=>act('revoke',d.id);item.append(b);
+      }
+    }
+  }
+  $('audit').replaceChildren();
+  for(const e of r.events)line($('audit'),tr(e.kind)+' · '+e.detail,when(e.time)).classList.toggle('warning',['Failed sign-in','Login throttled','Emergency lockdown'].includes(e.kind));
+  if(!r.events.length)$('audit').textContent=tr('No events yet');
+}
+async function act(action,id){
+  const g=generation;
+  const prompts={lockdown:'Sign out all devices and disable public access until you reopen it locally?',maintenance:'Disconnect remote devices and pause public access?',resume:'Allow public access again if enabled in config.toml?',revoke:'Sign this session out?'};
+  if(prompts[action]&&!confirm(tr(prompts[action])))return;
+  try{
+    const code=$('verifyCode').value;$('verifyCode').value='';
+    const r=await (await postJSON('/api/security',{action,id,code:action==='verify'?code:undefined})).json();
+    if(g!==generation)return;
+    if(action==='lockdown'||(action==='maintenance'&&location.protocol==='https:')){lock();return;}
+    if($('security').hidden)return;
+    if(action==='pair'){
+      clearPairing();$('secret').value=r.key;$('setupFactor').hidden=false;$('pair').hidden=true;
+      clearPairing.expiry=setTimeout(()=>{clearPairing();loadSecurity().catch(report);},300000);
+    }else clearPairing();
+    $('securityNote').textContent=tr(action==='verify'?'Enabled. Use the next code for remote sign-in.':action==='test'?'Test alert queued.':action==='pair'?'Keep the setup key private.':'Done');
+    await loadSecurity();await stats();
+  }catch(e){if(g===generation)$('securityNote').textContent=e.message;}
+}
+function setupSecurity(){
+  $('codeField').hidden=location.protocol!=='https:';
+  $('refreshSecurity').onclick=()=>loadSecurity().catch(report);
+  $('pair').onclick=()=>act('pair');
+  $('setupFactor').onsubmit=e=>{e.preventDefault();act('verify');};
+  $('cancelPair').onclick=()=>{clearPairing();loadSecurity().catch(report);};
+  $('testPush').onclick=()=>act('test');
+  $('lockdown').onclick=()=>act('lockdown');
+  $('period').onchange=$('reloadTrends').onclick=()=>loadTrends().catch(report);
+}
+async function loadTrends(){
+  const g=generation,points=await (await api('/api/performance')).json();
+  if(g!==generation)return;
+  const box=$('trends'),n=Number($('period').value),last=Math.floor(Date.now()/86400000);
+  box.replaceChildren();$('trendDetail').textContent='';
+  const days=Array.from({length:n},(_,i)=>last-n+1+i);
+  const plots=[
+    ['Uptime',p=>p.samples?100*p.online/p.samples:null,x=>x.toFixed(1)+'%',100],
+    ['Latency',p=>p.measured?p.delay/p.measured:null,x=>Math.round(x)+' ms'],
+    ['Errors',p=>p.errors,String],
+    ['Storage',p=>p.storage,formatBytes]
+  ];
+  for(const [name,read,fmt,scale] of plots){
+    const v=days.map(day=>{const p=points.find(x=>x.day===day);return p?read(p):null;});
+    const max=scale||Math.max(1,...v);
+    const card=document.createElement('article'), bars=document.createElement('div');
+    bars.className='trendbars';bars.dir='ltr';
+    card.append(label(tr(name),'entryInfo'),label(v.at(-1)==null?'—':fmt(v.at(-1)),'trendValue'),bars);
+    v.forEach((x,i)=>{
+      const day=new Date(days[i]*86400000).toISOString().slice(0,10);
+      const b=document.createElement('button');b.type='button';
+      b.title=day+' · '+tr(name)+' · '+(x==null?'—':fmt(x));b.setAttribute('aria-label',b.title);
+      b.onclick=b.onfocus=()=>{$('trendDetail').textContent=b.title;};
+      const mark=document.createElement('span');mark.style.height=(x==null?2:Math.max(4,x/max*100))+'%';
+      if(x==null)mark.className='gap';b.append(mark);bars.append(b);
+    });
+    box.append(card);
+  }
 }

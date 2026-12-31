@@ -1,10 +1,73 @@
-# Message Saver Discord Bot · 2.4.1V
+# Message Saver Discord Bot · 2.5V
 
 Save new Discord messages on your device in encrypted files, a token-protected dashboard, or both. You choose the output each time you start the bot.
 
-[Windows installer](https://github.com/Fr5quency/Message-Saver-Discord-Bot/releases/download/MessageSaver2.4.1V/MessageSaverBot-Setup.exe) · [Termux and Linux installer](https://github.com/Fr5quency/Message-Saver-Discord-Bot/releases/download/MessageSaver2.4.1V/setup-termux.sh) · [Updating an existing installation](MIGRATION.md)
+[Windows installer](https://github.com/Fr5quency/Message-Saver-Discord-Bot/releases/download/MessageSaver2.5V/MessageSaverBot-Setup.exe) · [Termux and Linux installer](https://github.com/Fr5quency/Message-Saver-Discord-Bot/releases/download/MessageSaver2.5V/setup-termux.sh) · [Updating an existing installation](MIGRATION.md)
 
 **Already installed?** [Set up your tokens](#tokens) → [choose which messages to save](#recording) → [start the bot](#startup).
+
+## 2.5V · Security and reliability
+
+The app and startup menu report **2.5.0**. The public login page still defaults to On in Website only and Both. For a private setup, set `Enforce-Public-dashboard = "Off"` above the first section in `config.toml`, enroll an authenticator locally, then enable public access when ready.
+
+| Feature | What it does |
+| --- | --- |
+| 1. Two-factor authentication | Adds a six-digit time-based code to new remote logins. A successful setup signs out existing remote sessions. Local login still uses the dashboard token. |
+| 2. Permanent HTTPS address | Runs a named Cloudflare Tunnel for your own domain. The hostname stays the same across restarts and updates. The temporary link remains available without a domain. |
+| 3. Mobile alerts | Pushover can notify you of disconnects, a new version starting, low space, tunnel problems, login throttling and backup failures. It works with the dashboard closed. |
+| 4. Session manager | **Security** lists each browser session, sign-in IP, reported device, sign-in time and last activity. Revoke a device to deny its next request. The local dashboard can revoke any session. Remote users can revoke remote sessions. |
+| 5. Security activity | **Security** shows up to 50 recent login, failure, throttling and access events with available sign-in details. Ten failed remote attempts in one minute temporarily block new logins from that IP or shared proxy. |
+| 6. Archive limit | Set **Settings → Archive limit in MiB**. Zero means unlimited. The app warns at 90% and rejects message writes that exceed the limit. It never deletes old messages to free capacity. Missed messages are not recovered later. |
+| 7. Desktop startup | Optionally start the previous mode when you sign into a Windows or Linux desktop. Website mode can start unattended. Protected log modes still require the terminal token. |
+| 8. Performance graphs | **Activity** shows 7 or 30 days of sampled fleet uptime, gateway latency, new errors and active archive size. Each bar represents a UTC day. Uptime is the connected fraction of bot samples during app runtime, including stopped slots. Offline hosts produce gaps. |
+| 9. Automatic diagnostics | Checks config and available space, cached Discord permissions, the HTTPS route and SQLite health. Open **Bots** for the current checks and suggested fixes. SQLite quick checks run every 15 minutes and when requested. |
+| 10. Maintenance | Pause public access from **Security**. Bots continue saving, local sessions stay available and remote sessions close. Resume locally. |
+| 11. Emergency lockdown | Stops public access and invalidates all dashboard sessions, including the current one. The pause survives a restart. Sign back in locally and use **Resume public access** after reviewing your credentials. |
+| 12. Backup verification | Before rotating any scheduled backup, the app decrypts the new snapshot into a private temporary directory, checks all authenticated blocks, parses the configuration and runs SQLite integrity checks. A failed check preserves older snapshots and records a failure. |
+| 13. Connection watchdog | Checks the public version endpoint about once a minute without sending a dashboard token. After three consecutive failures, managed tunnels restart. If a helper exits, it retries with increasing delays. External proxies receive a warning and require their own recovery. |
+
+### Set up Google Authenticator
+
+1. On the host, open [the local dashboard](http://127.0.0.1:8787) using your configured port. Sign in and choose **Security → Set up Google Authenticator**. This button is available only locally while the second factor is off.
+2. Open **Google Authenticator** by Google LLC on your phone. Tap **+ → Enter a setup key**. Other TOTP apps work with the same settings.
+3. Set **Account name** to **Message Saver Dashboard**. Paste the private **Setup key** displayed by your local dashboard. Choose **Time based** and tap **Add**. The standard settings are SHA-1, six digits and 30 seconds.
+4. Within five minutes, enter the current code in the local setup form and choose **Verify and enable**. If verification fails, check automatic time on both devices. Use the next code for your first remote login. Successful codes cannot be reused.
+5. Open your public HTTPS link and enter both your dashboard token and the current authenticator code. Lock the dashboard before leaving a shared device.
+
+Keep the key in a private password manager. The local enrollment saves it in `data/remote-totp`, separately from archive backups. Protect the installation folder. If you lose the phone, restore the authenticator from your saved key. For a reset, first disable public access, stop the app and move the old key file to private storage. Restart locally, enroll again and re-enable public access. An optional `DASHBOARD_TOTP_SECRET` in `.env` supplies a Base32 key when no enrollment file exists. Remove that override before resetting. Never share your setup key, app codes or dashboard token.
+
+### IP addresses and devices
+
+Quick and named Cloudflare Tunnels use Cloudflare's connecting IP. A custom proxy must overwrite `X-Real-IP` with the verified client address and remove client-supplied values. Only then set `TRUST_PROXY_IP=1` in `.env` and restart. Otherwise the app reports **IP unavailable** and shares one attempt limit across the proxy. Local access shows 127.0.0.1. VPNs and mobile carriers can share or change IPs.
+
+Browsers that report a model may show a name such as Pixel 9. Many browsers hide it, especially on iPhone. The dashboard falls back to browser and platform. These reports can be inaccurate. The local journal and session files in `data` contain this private metadata. Sessions expire after 24 hours idle or seven days total. The session lists are limited to 64 per scope. The security log shares the bounded notification journal. A closed tab can remain listed until expiration. Use **Lock dashboard** to sign out explicitly.
+
+### Connect a permanent address
+
+Create a remotely managed tunnel in Cloudflare Zero Trust and publish a hostname on your domain. Set the origin service to `http://127.0.0.1:8787` or your selected port. Preserve the public Host. Dedicate the tunnel to this dashboard. Keep its token in a private file outside the repository and archive. In `.env` set both values below, substituting your real domain and token file path. Then restart. Termux still needs `pkg install cloudflared`.
+
+```dotenv
+PUBLIC_DASHBOARD_URL=https://archive.example.org
+CLOUDFLARE_TUNNEL_TOKEN_FILE=/absolute/private/path/tunnel-token
+```
+
+On Windows use a path such as `C:/Users/YourName/Private/tunnel-token`. To run a separate HTTPS proxy, set only the URL. For a temporary link leave both blank. Cloudflare terminates HTTPS and handles traffic. Check access over mobile data before relying on it. If your network blocks the public hostname from inside, watchdog checks may fail.
+
+### Mobile notifications
+
+Install Pushover and create an application in your Pushover account. The provider may charge for its app. Add `PUSHOVER_APP_TOKEN` and `PUSHOVER_USER_KEY` to the host's `.env`. Restart and choose **Security → Send test alert** locally. Leave `PUSHOVER_INCLUDE_LINK=0` for generic notices. Set it to `1` only if you want the public URL sent through Pushover when a tunnel connects. Alerts never include message content, login IPs, or dashboard and Discord tokens. Delivery needs working internet. A powered-off host cannot send an alert.
+
+### Desktop startup and storage
+
+Start the app normally once to save your mode. From the installation folder use the commands for your platform. The shortcut runs under your own account at desktop login. Disable it before moving the installation.
+
+| Platform | Enable | Disable |
+| --- | --- | --- |
+| Windows PowerShell | `.\discord_client.exe --enable-startup` | `.\discord_client.exe --disable-startup` |
+| Linux desktop with XDG autostart | `bash start-bot.sh --enable-startup` | `bash start-bot.sh --disable-startup` |
+
+The archive limit uses `archive_limit_mb = 0` by default. Set it above all TOML sections and restart after changing it. It counts active SQLite pages and protected logs. SQLite free pages, backups, temporary files and security records are separate. Keep enough disk space for a full temporary restore during backup verification. The check validates the encrypted snapshot and database. You still need the original terminal credentials to read protected logs.
+
 
 ## Public HTTPS dashboard
 
@@ -45,7 +108,7 @@ Open **Website only** or **Both** and sign in on the same device. The dashboard 
 - **Bots** shows uptime for each current connection, heartbeat latency, reconnects, messages saved this session, errors and cached permission warnings. Start, stop or restart a single bot. A stopped slot stays off for this session. Missed messages cannot be recovered. Disconnected or crashed clients retry automatically with increasing delays up to five minutes. If the entire application exits, start it again. Check Message Content Intent and channel access when troubleshooting. Hidden channels may be absent from Discord’s cache.
 - **Activity** groups retained dashboard messages by UTC hour, day, server or channel. Select a bar to open its records. Refresh to recalculate charts, database size, log size, backup size and free disk space. Remaining message capacity is an estimate based on average stored size. Terminal-only text stays outside the web archive.
 - **Settings** offers dark, light and AMOLED black themes and a custom accent. Browser alerts require permission and an unlocked tab. The configuration editor validates `config.toml` and refuses conflicting edits. Public access changes within seconds. Other changes apply after restart. Review recording permissions and data removal before saving. Never put secrets in this file or its comments.
-- **Check for updates** reads GitHub’s latest release and changelog. Manual checks are limited to one per minute. Automatic checks continue every three minutes. Rollback reinstalls the verified **2.4V** build and keeps compatible settings, data and logs. It requires network access and the same build tools as an update. Manual rollback resets automatic installation to Off and removes the public dashboard setting. Bot profiles stay in place. To recover without the dashboard, stop all bots, open the setup folder and run `.\\discord_client.exe --rollback` on Windows or `bash start-bot.sh --rollback` on Termux or Linux. Restart after installation and choose **Ignore** if you want to stay on that version.
+- **Check for updates** reads GitHub’s latest release and changelog. Manual checks are limited to one per minute. Automatic checks continue every three minutes. Rollback reinstalls the verified **2.4.1V** build and keeps compatible settings, data and logs. It requires network access and the same build tools as an update. Manual rollback resets automatic installation to Off and sets public access to Off because 2.4.1V cannot enforce two-factor authentication. It also removes the archive limit. Bot profiles stay in place. To recover without the dashboard, stop all bots, open the setup folder and run `.\\discord_client.exe --rollback` on Windows or `bash start-bot.sh --rollback` on Termux or Linux. Restart after installation and choose **Ignore** if you want to stay on that version.
 
 ### Native alerts and encrypted backups
 
@@ -77,7 +140,7 @@ retention_days = 3
 channels = ["123456789012345678"]
 ```
 
-Use a lock interval of 1–60 minutes. Set profile retention between 1 day and the global limit. Use **Notifications → Update history** to see installations, available updates, failures and recovery. The journal in `data/events.json` is limited to 300 entries, including at most 200 non-update events. It contains local timestamps, event types, slot numbers, versions and release notes. Keep it private.
+Use a lock interval of 1–60 minutes. Set profile retention between 1 day and the global limit. Use **Notifications → Update history** to see installations, available updates, failures and recovery. The journal in `data/events.json` is limited to 300 entries, including at most 200 non-update events. It includes security metadata such as IP addresses, device labels, local timestamps, event types, slot numbers, versions and release notes. Keep it private.
 
 The supervisor restarts a failed worker after 2, 4 and 8 seconds. Terminal output locks on crash recovery. Saving can resume without typing a password. Closing the entire program, stopping the supervisor or a device reboot requires starting the app again. During future in-app updates the new build must open its database and bind the dashboard if enabled. A failed startup, a crash in the initial three seconds or a startup timeout of 60 seconds triggers file recovery. A blocked version is offered for manual retry. This does not undo database changes or cover power loss. Keep separate backups.
 
@@ -93,7 +156,7 @@ The app also accepts `auto-update=On`. The default `"Off"` or an absent key keep
 
 **Upgrading from 2.3.1V or earlier requires one final manual start.** Select your mode and sign in again. Future automatic upgrades refresh open tabs on the same port. Unlocked tabs reconnect with a single-use code that expires in 45 seconds. Locked tabs stay locked. A changed token, a manual restart or blocked tab storage requires a new sign-in.
 
-On 2.2.4V or 2.3V, wait up to three minutes for the prompt. On 2.2.2V and 2.2.3V, choose **Update** when prompted. Those versions check every six hours. Restart once to check sooner. On 2.2.1V or earlier, install **2.4.1V** manually once. Start the installed app as usual. In modes 1–3, it checks the public GitHub Latest release at startup and every three minutes while running. New stable releases appear when GitHub has published the installer and its checksum for your platform. If offline or rate limited, the app tries again on the next check. It sends no tokens, settings or message data to GitHub. The offline viewer skips these checks.
+On 2.2.4V or 2.3V, wait up to three minutes for the prompt. On 2.2.2V and 2.2.3V, choose **Update** when prompted. Those versions check every six hours. Restart once to check sooner. On 2.2.1V or earlier, install **2.5V** manually once. Start the installed app as usual. In modes 1–3, it checks the public GitHub Latest release at startup and every three minutes while running. New stable releases appear when GitHub has published the installer and its checksum for your platform. If offline or rate limited, the app tries again on the next check. It sends no tokens, settings or message data to GitHub. The offline viewer skips these checks.
 
 - **Dashboard** — Sign in and choose **Update** or **Ignore** in the new version banner.
 - **Windows terminal** — Choose **Yes** to update or **No** to ignore in the Windows dialog.
@@ -110,7 +173,7 @@ For manual updates, **start Message Saver again** after it closes. Confirm the n
 ### Windows
 
 1. Run `MessageSaverBot-Setup.exe`. The installer is unsigned. The Windows version includes the compiled bot.
-2. Open **Start → Message Saver Bot V2 → Open Setup Folder**. The shortcut still says **V2** in 2.4.1V. The default location is `%LOCALAPPDATA%\MessageSaverBotV2`.
+2. Open **Start → Message Saver Bot V2 → Open Setup Folder**. The shortcut still says **V2** in 2.5V. The default location is `%LOCALAPPDATA%\MessageSaverBotV2`.
 3. Edit the existing `.env` and `config.toml` files in that folder. Keep their exact names, without a `.txt` extension.
 
 ### Android with Termux

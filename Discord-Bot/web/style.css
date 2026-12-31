@@ -197,3 +197,22 @@ fieldset{border:1px solid var(--line);border-radius:14px;min-width:0;padding:16p
 #remoteLink{font:14px/1.5 ui-monospace,monospace;color:var(--mint);margin-top:14px}
 #remote .hint{margin-bottom:0}
 #remote .actions:has(button[hidden]){display:none}
+#codeField,#setupFactor label,#security .hint{display:block;margin-block:14px}
+#secret{font:600 .94rem ui-monospace,monospace;letter-spacing:.025em}
+#securityNote{margin-top:14px;color:var(--mint)}
+#security .actions{margin-top:10px}
+#setupFactor ol{padding-inline-start:1.4rem;line-height:1.7}
+#devices .entryInfo{overflow-wrap:anywhere;unicode-bidi:isolate}
+#devices .entryInfo:first-of-type,#devices .entryInfo:nth-child(2){font-family:ui-monospace,monospace;color:var(--mint)}
+#devices .entryInfo:nth-child(3){flex-basis:75%}
+#limitWarning{padding:12px;border-radius:10px;background:#372537;color:#ffca98}
+.trendgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(242px,100%),1fr));gap:14px}
+.trendgrid article{padding:16px;border-radius:13px}
+.trendValue{display:block;font-size:1.55rem;font-weight:600;margin:4px 0 12px}
+.trendbars{height:84px;display:flex;gap:clamp(1px,.18vw,4px)}
+.trendbars button{flex:1;background:none;padding:0;display:flex;align-items:flex-end;border:0;border-radius:0}
+.trendbars span{width:100%;background:var(--mint);border-radius:3px}
+.trendgrid article:nth-child(even) .trendbars span{background:var(--accent)}
+.trendbars span.gap{opacity:.28}
+.trendbars button:hover span,.trendbars button:focus span{background:var(--ink)}
+#trendDetail{margin-top:12px}

@@ -7,7 +7,7 @@ static WRITE: Mutex<()> = Mutex::new(());
 #[derive(Serialize, Deserialize)]
 pub struct Entry {
     time: i64,
-    kind: String,
+    pub kind: String,
     version: String,
     detail: String,
 }
@@ -42,6 +42,7 @@ pub fn event(kind: &str, version: &str, detail: &str) {
     if cfg!(test) || !Path::new("data").is_dir() {
         return;
     }
+    crate::push::notice(kind,detail);
     let _guard = WRITE.lock().unwrap();
     let log = || -> anyhow::Result<()> {
         let mut items = entries();

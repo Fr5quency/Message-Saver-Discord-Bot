@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Message Saver · 2.4.1V</title>
+<title>Message Saver · 2.5.0V</title>
 <meta name="theme-color" content="#161827">
 <link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icon192.png"><link rel="apple-touch-icon" href="/icon192.png">
 <script src="/language.js" defer></script><script src="/tools.js" defer></script>
@@ -14,7 +14,7 @@
 <rect width="40" height="40" rx="12" fill="#b8a0ff"/>
 <path d="M9 11h22v14H19l-7 5v-5H9z" fill="#19152d"/><path stroke="#c0afff" stroke-width="2" d="M14 16h12M14 20h8"/>
 </svg>
-<h1>Message Saver</h1><span class="version">2.4.1V</span>
+<h1>Message Saver</h1><span class="version">2.5.0V</span>
 <div class="actions navtools"><button id="install" hidden>Install app</button><button id="language" lang="ar">العربية</button></div>
 <button id="logout" hidden>Lock dashboard</button>
 </div></header>
@@ -23,7 +23,7 @@
 <div class="kicker" id="loginLocation">FR5QUENCY &nbsp; / &nbsp; LOCAL ARCHIVE</div>
 <h2>Unlock your archive</h2>
 <p>Enter the dashboard token from your .env file. Temporary HTTPS links can change after updates. Lock it before you leave.</p>
-<form id="loginForm"><label for="token">Dashboard token</label><input id="token" placeholder="Enter DASHBOARD_TOKEN" type="password" autocomplete="off" required><button class="primary">Unlock dashboard &nbsp; →</button></form>
+<form id="loginForm"><label for="token">Dashboard token</label><input id="token" placeholder="Enter DASHBOARD_TOKEN" type="password" autocomplete="off" required><label id="codeField" hidden>Authenticator code if enabled<input type="text" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" autocomplete="one-time-code" id="loginCode" dir="ltr"></label><button class="primary">Unlock dashboard &nbsp; →</button></form>
 </section>
 <p id="notice" role="status" aria-live="polite"></p>
 <div id="workspace" hidden>
@@ -35,6 +35,7 @@
 <button class="primary" id="installUpdate">Update</button>
 </div></section>
 <div class="bar title"><h2>Overview</h2><span class="live" id="liveStatus">Connecting</span></div>
+<p id="limitWarning" role="alert" hidden></p>
 <p id="diskWarning" role="alert" hidden>Low disk space. Review storage in Activity.</p>
 <section class="metrics">
 <article><p>Stored messages</p><strong id="count">—</strong></article>
@@ -53,6 +54,7 @@
 <button data-view="connections" aria-pressed="false">Bots</button>
 <button data-view="activity" aria-pressed="false">Activity</button>
 <button data-view="center" aria-pressed="false">Notifications</button>
+<button data-view="security" aria-pressed="false">Security</button>
 <button data-view="settings" aria-pressed="false">Settings</button>
 </nav>
 <div id="archive" class="view">
@@ -103,12 +105,47 @@
 </select><button id="refreshReport">Refresh</button></div></div>
 <p class="hint">Retained dashboard messages · UTC · Select a bar to search its messages.</p>
 <div id="chart"></div><p id="reportNote" role="status"></p></section>
-<section class="panel"><h2>Storage</h2>
+<section class="panel"><div class="bar"><h2>Fleet performance</h2><div class="actions"><select aria-label="Performance period" id="period"><option value="7">7 days</option><option value="30">30 days</option></select><button id="reloadTrends">Refresh</button></div></div>
+<p class="hint">Daily averages from one-minute samples while the app runs. Missing days have no samples. Select a bar for its UTC date and value.</p>
+<div id="trends" class="trendgrid"></div><p id="trendDetail" role="status"></p></section>
+<section class="panel"><h2>Storage</h2><p class="hint" id="budget"></p>
 <div id="storage" class="storage"></div>
 <p class="hint">Capacity uses free space and the current average database and log size per message. Future backups and other files will also use space.</p>
 <h3>Storage by server</h3><p class="hint">Message text bytes and encrypted files. Database overhead and backups are separate.</p><div id="serverSizes" class="listing"></div><h3>Encrypted backups</h3><p id="backupState"></p>
 <p class="hint">Set BACKUP_PASSWORD, BACKUP_INTERVAL_HOURS and BACKUP_KEEP in .env, then restart. Keep the password and original .env separately. Backups in data/backups may retain deleted messages until rotated.</p>
 </section></div>
+<div id="security" class="view" hidden>
+<div class="split">
+<section class="panel">
+<div class="bar"><h2>Remote access</h2><span class="status" id="securityMode"></span></div>
+<p id="probe" class="hint"></p>
+<div class="actions"><button id="maintenance">Start maintenance</button><button class="danger" id="lockdown">Emergency lockdown</button></div>
+<p class="hint">Maintenance closes remote access. Lockdown also signs out every local session. Bots keep running. Only the local dashboard can reopen access.</p>
+</section>
+<section class="panel">
+<div class="bar"><h2>Two-factor authentication</h2><span class="status" id="factorState"></span></div>
+<p class="hint">Require a six-digit authenticator code with your dashboard token for remote sign-ins. Set up on the host device.</p>
+<button id="pair" hidden>Set up Google Authenticator</button>
+<form id="setupFactor" hidden>
+<ol><li>Open Google Authenticator. Tap + and choose Enter a setup key.</li>
+<li>For Account name, use Message Saver Dashboard.</li>
+<li>Enter the private key below and choose Time based. Tap Add.</li>
+<li>Enter the six-digit code here within five minutes. Save your key privately for recovery.</li></ol>
+<label>Setup key<input id="secret" readonly dir="ltr" autocomplete="off"></label>
+<label>Verification code<input id="verifyCode" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required></label>
+<div class="actions"><button class="primary" type="submit">Verify and enable</button><button type="button" id="cancelPair">Cancel</button></div>
+</form>
+</section>
+</div>
+<p id="securityNote" role="status"></p>
+<section class="panel"><div class="bar"><h2>Session manager</h2><div class="actions"><button id="refreshSecurity">Refresh</button></div></div>
+<p class="hint">IP at sign-in, device and last activity. Browsers can hide or misreport device models. Sessions expire after 24 hours idle or seven days total.</p>
+<div id="devices" class="listing"></div></section>
+<section class="panel"><h2>Security activity</h2><p class="hint">Recent sign-ins, failures, rate limits and access changes. Device details are browser reports, not proof of identity.</p><div id="audit" class="listing"></div></section>
+<section class="panel"><h2>Startup and mobile alerts</h2><div class="listing" id="services"></div>
+<p class="hint">Use --enable-startup or --disable-startup on the host. Set PUSHOVER_APP_TOKEN and PUSHOVER_USER_KEY in .env to receive private alerts. Restart after editing .env.</p>
+<button id="testPush" hidden>Send test alert</button></section>
+</div>
 <div id="settings" class="view" hidden>
 <div class="split">
 <section class="panel"><h2>Appearance</h2><p class="hint">Saved in this browser on this device.</p>
@@ -119,7 +156,7 @@
 <button id="alerts">Enable browser alerts</button><p id="alertNote" role="status"></p></section>
 <section class="panel"><h2>Software updates</h2>
 <p class="hint" id="versions"></p>
-<div class="actions"><button class="primary" id="check">Check for updates</button><button class="danger" id="rollback">Roll back to 2.4V</button></div>
+<div class="actions"><button class="primary" id="check">Check for updates</button><button class="danger" id="rollback">Roll back to 2.4.1V</button></div>
 <p id="checkNote" class="hint" role="status"></p>
 <button id="historyBtn">Update history</button>
 <details><summary>Latest changelog</summary><pre id="notes"></pre></details></section>
@@ -131,6 +168,7 @@
 <label>Retention days<input id="retention_days" type="number" min="1" max="30" required></label>
 <label>Dashboard port<input id="port" type="number" min="1024" max="65535" required></label>
 <label>Terminal lock in minutes<input id="terminal_lock_minutes" type="number" min="1" max="60" required></label>
+<label>Archive limit in MiB · 0 for unlimited<input id="archive_limit_mb" type="number" min="0" max="1048576" required></label>
 <label>Low disk warning in MiB<input id="low_disk_mb" type="number" min="1" max="1048576" required></label>
 <label>Automatic backups<select id="backups"><option value="">Use .env</option><option value="true">On</option><option value="false">Off</option></select></label>
 <label>Desktop notifications<select id="desktop_notifications"><option value="">Use .env</option><option value="true">On</option><option value="false">Off</option></select></label>
@@ -151,5 +189,5 @@
 <p id="configNote" role="status"></p>
 </section></div>
 </div>
-<footer>Message Saver &nbsp; / &nbsp; 2.4.1V &nbsp; · &nbsp; Local dashboard</footer>
+<footer>Message Saver &nbsp; / &nbsp; 2.5.0V &nbsp; · &nbsp; Local dashboard</footer>
 </main></body></html>
