@@ -13,7 +13,7 @@ def respond(route):
     if path == '/version':
         return route.fulfill(body=release['current'])
     if path == '/':
-        html=Path('web/index.html').read_text().replace('2.4.0V',release['current']+'V')
+        html=Path('web/index.html').read_text().replace('2.4.1V',release['current']+'V')
         return route.fulfill(body=html, content_type='text/html', headers={'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"})
     if path in ['/style.css', '/app.js','/language.js','/tools.js']:
         return route.fulfill(path=Path('web') / (path.lstrip('/') or 'index.html'), headers={'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"})
@@ -28,7 +28,7 @@ def respond(route):
     if path=='/api/explorer':
         return route.fulfill(json=[dict(guild='100',channel='200',server='Sample',name='general',count=25,bytes=2048)])
     if path=='/api/events':
-        return route.fulfill(json=[dict(kind='Installed',version='2.4.0',time=1777777888,detail='<b>release notes</b>')])
+        return route.fulfill(json=[dict(kind='Installed',version='2.4.1',time=1777777888,detail='<b>release notes</b>')])
     if path=='/api/diagnostics':
         return route.fulfill(json=dict(database=True,config=True,available=1073741824,threshold=512,backup='Scheduled',slots=[]))
     if path=='/api/stream':
@@ -49,12 +49,12 @@ def respond(route):
         checked=True
         return route.fulfill(json=release)
     if path == '/api/stats':
-        return route.fulfill(headers={'X-MS-Session':'session.test'}, json=dict(update=update,time=1777777888,revision=rev,release=release,backup=dict(state='Scheduled',interval=24,keep=7), count=0 if erased else 51, bots=[dict(slot=1, name='Example', id='400', state=state, latency_ms=43,since=1777777777,diagnostics=['Check channel permissions'],reconnects=2,saved_this_run=51, errors=0)], retention_days=7, channels=1, archive_all_servers=(w == 390)))
+        return route.fulfill(headers={'X-MS-Session':'session.test'}, json=dict(public_dashboard=remote,update=update,time=1777777888,revision=rev,release=release,backup=dict(state='Scheduled',interval=24,keep=7), count=0 if erased else 51, bots=[dict(slot=1, name='Example', id='400', state=state, latency_ms=43,since=1777777777,diagnostics=['Check channel permissions'],reconnects=2,saved_this_run=51, errors=0)], retention_days=7, channels=1, archive_all_servers=(w == 390)))
     if path == '/api/update' and req.method == 'POST':
         decision=req.post_data_json
-        assert decision['version']=='2.4.0'
+        assert decision['version']=='2.4.1'
         assert decision['action']==('update' if w==390 else 'ignore')
-        update=dict(version='2.4.0',state='preparing' if w==390 else 'ignored')
+        update=dict(version='2.4.1',state='preparing' if w==390 else 'ignored')
         return route.fulfill(json=update)
     if path == '/api/messages':
         msgs = [dict(id='999',created=1777777777, guild='100', channel='200', guild_name='Sample server', channel_name='general', author='300', author_name='delta.user', bot_name='Example', content='Hello <b>text</b>', bot='400')]
@@ -76,8 +76,9 @@ with sync_playwright() as pw:
         page.set_default_timeout(10000)
         errors = []
         state='Connected'
-        release=dict(current='2.4.0',automatic=(w==390),installed=True,details=dict(latest='2.4V',notes='<b>sample changelog</b>'))
+        release=dict(current='2.4.1',automatic=(w==390),installed=True,details=dict(latest='2.4V',notes='<b>sample changelog</b>'))
         saved='retention_days=7\nport=8787'
+        remote=dict(state='quick',url='https://sample-link.trycloudflare.com')
         checked=issued=False
         rev=0
         erased = False
@@ -92,9 +93,16 @@ with sync_playwright() as pw:
             if val == 'wrong':
                 expect(L('#notice')).to_contain_text('Invalid')
         expect(L('#count')).to_have_text('51')
+        expect(L('#remoteLink')).to_have_value(remote['url'])
+        expect(L('#copyRemote')).to_be_visible()
+        remote=dict(state='local',url=None)
+        page.evaluate('stats()')
+        expect(L('#remoteLink')).to_be_hidden()
+        expect(L('#remoteLink')).to_have_value('')
+        expect(L('#remoteState')).to_have_text('Local only')
         expect(L('#update')).to_be_hidden()
-        update=dict(version='2.4.0',state='available')
-        expect(L('#updateTitle')).to_contain_text('2.4.0V',timeout=10000)
+        update=dict(version='2.4.1',state='available')
+        expect(L('#updateTitle')).to_contain_text('2.4.1V',timeout=10000)
         expect(L('#channels')).to_have_text('All servers' if w == 390 else '1 opt-in channel')
         expect(L('#messages')).to_contain_text('<b>text</b>')
         for value in ['Sample server', 'ID: 100', '#general', 'ID: 200', 'Direct messages','Reader','ID: 901']:
@@ -179,7 +187,7 @@ with sync_playwright() as pw:
         expect(L('#channel')).to_have_value('200')
         L('[data-view=center]').click()
         L('#eventType').select_option('updates')
-        expect(L('#events')).to_contain_text('Installed 2.4.0V')
+        expect(L('#events')).to_contain_text('Installed 2.4.1V')
         expect(L('#events b')).to_have_count(0)
         L('[data-view=settings]').click()
         expect(L('#config')).to_have_value(saved)
@@ -202,7 +210,7 @@ with sync_playwright() as pw:
         L('#author').fill('300')
         L('#purgeForm button').click()
         expect(L('#notice')).to_contain_text('Removed 51')
-        expect(L('#updateTitle')).to_contain_text('2.4.0V')
+        expect(L('#updateTitle')).to_contain_text('2.4.1V')
         if w==390:
             L('#installUpdate').click()
             expect(L('#updateTitle')).to_contain_text('Preparing')
@@ -215,6 +223,7 @@ with sync_playwright() as pw:
         assert L('#messages').text_content() == ''
         assert not L('#config').input_value()
         assert not L('#chart').text_content()
+        assert not L('#remoteLink').input_value()
         if w==1280:
             # A locked tab refreshes without getting a new session.
             release.update(current='2.3.3',automatic=True)

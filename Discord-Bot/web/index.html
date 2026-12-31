@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Message Saver · 2.4.0V</title>
+<title>Message Saver · 2.4.1V</title>
 <meta name="theme-color" content="#161827">
 <link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icon192.png"><link rel="apple-touch-icon" href="/icon192.png">
 <script src="/language.js" defer></script><script src="/tools.js" defer></script>
@@ -14,15 +14,15 @@
 <rect width="40" height="40" rx="12" fill="#b8a0ff"/>
 <path d="M9 11h22v14H19l-7 5v-5H9z" fill="#19152d"/><path stroke="#c0afff" stroke-width="2" d="M14 16h12M14 20h8"/>
 </svg>
-<h1>Message Saver</h1><span class="version">2.4.0V</span>
+<h1>Message Saver</h1><span class="version">2.4.1V</span>
 <div class="actions navtools"><button id="install" hidden>Install app</button><button id="language" lang="ar">العربية</button></div>
 <button id="logout" hidden>Lock dashboard</button>
 </div></header>
 <main class="wrap">
 <section id="login" class="panel">
-<div class="kicker">FR5QUENCY &nbsp; / &nbsp; LOCAL ARCHIVE</div>
+<div class="kicker" id="loginLocation">FR5QUENCY &nbsp; / &nbsp; LOCAL ARCHIVE</div>
 <h2>Unlock your archive</h2>
-<p>Enter the dashboard token from your .env file. This tab stays signed in across automatic updates. Lock it before you leave.</p>
+<p>Enter the dashboard token from your .env file. Temporary HTTPS links can change after updates. Lock it before you leave.</p>
 <form id="loginForm"><label for="token">Dashboard token</label><input id="token" placeholder="Enter DASHBOARD_TOKEN" type="password" autocomplete="off" required><button class="primary">Unlock dashboard &nbsp; →</button></form>
 </section>
 <p id="notice" role="status" aria-live="polite"></p>
@@ -42,6 +42,11 @@
 <article><p>Retention · days</p><strong id="retention">—</strong></article>
 <article><p>Server scope</p><strong id="channels">—</strong></article>
 </section>
+<section id="remote" class="panel" hidden>
+<div class="bar"><h2>Public dashboard</h2><span id="remoteState" class="status"></span>
+<div class="actions"><button id="copyRemote" hidden>Copy HTTPS link</button></div></div>
+<input aria-label="Public HTTPS address" id="remoteLink" dir="ltr" readonly hidden>
+<p class="hint" id="remoteHint"></p></section>
 <nav class="tabs" aria-label="Dashboard">
 <button data-view="archive" aria-pressed="true">Archive</button>
 <button data-view="explorer" aria-pressed="false">Explore</button>
@@ -114,13 +119,13 @@
 <button id="alerts">Enable browser alerts</button><p id="alertNote" role="status"></p></section>
 <section class="panel"><h2>Software updates</h2>
 <p class="hint" id="versions"></p>
-<div class="actions"><button class="primary" id="check">Check for updates</button><button class="danger" id="rollback">Roll back to 2.3.2V</button></div>
+<div class="actions"><button class="primary" id="check">Check for updates</button><button class="danger" id="rollback">Roll back to 2.4V</button></div>
 <p id="checkNote" class="hint" role="status"></p>
 <button id="historyBtn">Update history</button>
 <details><summary>Latest changelog</summary><pre id="notes"></pre></details></section>
 </div>
 <section class="panel"><div class="bar"><h2>Configuration</h2><div class="actions"><button id="reloadConfig">Reload file</button><button class="primary" id="saveConfig" disabled>Save config.toml</button></div></div>
-<p class="hint">Changes apply at restart. A shorter retention period or narrower channel list can permanently remove messages. Enabling all servers changes who is recorded. Obtain permission and notify members first.</p>
+<p class="hint">Except for public access, changes apply at restart. A shorter retention period or narrower channel list can permanently remove messages. Enabling all servers changes who is recorded. Obtain permission and notify members first.</p>
 <form id="visual" hidden>
 <div class="options">
 <label>Retention days<input id="retention_days" type="number" min="1" max="30" required></label>
@@ -129,10 +134,12 @@
 <label>Low disk warning in MiB<input id="low_disk_mb" type="number" min="1" max="1048576" required></label>
 <label>Automatic backups<select id="backups"><option value="">Use .env</option><option value="true">On</option><option value="false">Off</option></select></label>
 <label>Desktop notifications<select id="desktop_notifications"><option value="">Use .env</option><option value="true">On</option><option value="false">Off</option></select></label>
+<label class="check"><input id="Enforce-Public-dashboard" type="checkbox">Public dashboard</label>
 <label class="check"><input id="auto-update" type="checkbox">Auto-update</label>
 <label class="check"><input id="save_dms" type="checkbox">Allow DM opt-in</label>
 <label class="check"><input id="archive_all_servers" type="checkbox">Archive all servers</label>
 </div>
+<p class="hint">Public access changes within seconds after saving. On publishes the login page through Cloudflare or your configured HTTPS proxy. Anyone with the token has full dashboard access. Off keeps it on this device.</p>
 <label>Selected channels<textarea id="channelList" rows="3" dir="ltr" placeholder="Server ID, channel ID"></textarea></label>
 <p class="hint">One pair per line. An empty list with all servers off removes server messages at restart. Backups require BACKUP_PASSWORD in .env.</p>
 <div class="bar"><h3>Bot profiles</h3><div class="actions"><button id="addProfile" type="button">Add profile</button></div></div>
@@ -144,5 +151,5 @@
 <p id="configNote" role="status"></p>
 </section></div>
 </div>
-<footer>Message Saver &nbsp; / &nbsp; 2.4.0V &nbsp; · &nbsp; Local dashboard</footer>
+<footer>Message Saver &nbsp; / &nbsp; 2.4.1V &nbsp; · &nbsp; Local dashboard</footer>
 </main></body></html>

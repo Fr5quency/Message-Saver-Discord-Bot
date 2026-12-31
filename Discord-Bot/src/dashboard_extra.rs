@@ -86,6 +86,10 @@ fn render(original: &str, cfg: &Config) -> Result<String> {
             "auto-update",
             value(if cfg.auto_update { "On" } else { "Off" }),
         ),
+        (
+            "Enforce-Public-dashboard",
+            value(if cfg.public_dashboard { "On" } else { "Off" }),
+        ),
         ("port", value(cfg.port as i64)),
         ("retention_days", value(cfg.retention_days as i64)),
         (
@@ -173,10 +177,12 @@ mod tests {
             channels: vec!["2".into()],
         });
         cfg.auto_update = true;
+        cfg.public_dashboard = false;
         let text = render(old, &cfg)?;
         assert!(text.contains("# local"));
         let saved = Config::parse(&text)?;
         assert!(saved.auto_update);
+        assert!(!saved.public_dashboard);
         assert_eq!(saved.for_slot(1).retention_days, 3);
         assert!(!saved.for_slot(1).permits_recording("3", false));
         assert!(!saved.for_slot(1).save_dms);

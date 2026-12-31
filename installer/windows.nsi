@@ -1,7 +1,7 @@
 Unicode True
 !include "MUI2.nsh"
 !include "FileFunc.nsh"
-Name "Message Saver Bot V2.4.0"
+Name "Message Saver Bot V2.4.1"
 OutFile "MessageSaverBot-Setup.exe"
 InstallDir "$LOCALAPPDATA\MessageSaverBotV2"
 RequestExecutionLevel user
@@ -9,7 +9,7 @@ RequestExecutionLevel user
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
-!define MUI_FINISHPAGE_TEXT "Open Message Saver Bot V2 in the Start menu and select Open Setup Folder.$\r$\n$\r$\nEdit .env and config.toml before starting. Leave TERMINAL_TOKEN blank for first setup only. See README.md for all four menu choices."
+!define MUI_FINISHPAGE_TEXT "Open Message Saver Bot V2 in the Start menu and select Open Setup Folder.$\r$\n$\r$\nEdit .env and config.toml before starting. Website only and Both enable a public HTTPS login by default. For local access only, set Enforce-Public-dashboard=Off before starting. See README.md."
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_LANGUAGE "English"
 Section "Message Saver Bot V2"

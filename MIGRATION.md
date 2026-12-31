@@ -1,28 +1,34 @@
-# Updating Message Saver to 2.4V
+# Updating Message Saver to 2.4.1V
 
 For a first installation, use the [setup guide](README.md#installation).
 
-## Upgrade from 2.3.2V
+## Public access in 2.4.1V
 
-With auto-update enabled the existing updater can install 2.4V and resume your mode and unlocked tabs. With manual updates select **Update** and relaunch once. The internal version and startup menu use **2.4.0**. Recovery supervision covers future updates after 2.4V is installed.
+In Website only and Both, the new setting defaults to On even if an older configuration omits it. Review [public HTTPS access and provider privacy](README.md#public-https-dashboard) before upgrading. For local-only use, stop the old version and install manually. Set `Enforce-Public-dashboard = "Off"` above any section in `config.toml` after installation and before first launch. Earlier versions reject this key. Keep a private backup.
+
+On Android, install the optional tunnel helper with `pkg install cloudflared`. Copy the current HTTPS address from the unlocked local dashboard before leaving home. Temporary addresses may change during automatic updates. Manual rollback to 2.4V removes the public switch and disables automatic installation.
+
+## Upgrade from 2.4V or 2.3.2V
+
+With auto-update enabled the existing updater can install 2.4.1V and resume your mode and unlocked tabs. With manual updates select **Update** and relaunch once. The internal version and startup menu use **2.4.1**. Recovery supervision covers future updates after 2.4.1V is installed.
 
 Existing channel rules and consent settings remain in effect. Profiles are optional. Older messages lack attachment metadata and keep using global retention. See [profiles and recovery](README.md#bot-profiles-and-recovery) before changing token order or downgrading.
 
 ## Upgrade from 2.3.1V
 
-Keep your existing auto-update preference. After 2.3.1V finishes installing 2.4V, reopen the app once, choose your mode and sign in again. Future [automatic updates](README.md#automatic-updates) restart in that mode. Leave the dashboard open on the same port to reconnect. A locked tab stays locked.
+Keep your existing auto-update preference. After 2.3.1V finishes installing 2.4.1V, reopen the app once, choose your mode and sign in again. Future [automatic updates](README.md#automatic-updates) restart in that mode. Leave the dashboard open on the same port to reconnect. A locked tab stays locked.
 
 ## Upgrade from 2.3V or 2.2.4V
 
-Install 2.4V before adding `auto-update` to your settings. Older versions reject this key. The in-app updater adds `auto-update = "Off"` to existing configurations. Manual installs preserve your file and default to Off if the key is missing. [Enable automatic installation](README.md#automatic-updates) if desired.
+Install 2.4.1V before adding `auto-update` to your settings. Older versions reject this key. The in-app updater adds `auto-update = "Off"` to existing configurations. Manual installs preserve your file and default to Off if the key is missing. [Enable automatic installation](README.md#automatic-updates) if desired.
 
-Choose **Update** when prompted. Keep the app open until the update finishes, then restart. The menu displays **2.4.0V** and the executable reports **2.4.0**. Existing settings, recording scope and protected logs stay in place. Backups and native notifications are opt-in. The dashboard token now controls bots and settings. See [new controls, backup recovery and rollback](README.md#whats-new-in-24v).
+Choose **Update** when prompted. Keep the app open until the update finishes, then restart. The menu displays **2.4.1V** and the executable reports **2.4.1**. Existing settings, recording scope and protected logs stay in place. Backups and native notifications are opt-in. The dashboard token now controls bots and settings. See [new controls, backup recovery and rollback](README.md#whats-new-in-24v).
 
 ## Upgrade from 2.2.2V or 2.2.3V
 
 These versions check at startup and every six hours. Restart once to check immediately or wait for the next check. After this upgrade, Message Saver checks every three minutes while running. Sign in to the dashboard in Website mode or unlock the terminal to act on the prompt.
 
-Back up your settings and logs privately. Use **Update** in the dashboard, **Yes** in the Windows dialog, or **U** then **Enter** in the Termux or Linux terminal. Wait for the session to close, then reopen the bot. The menu should show **2.4.0V**.
+Back up your settings and logs privately. Use **Update** in the dashboard, **Yes** in the Windows dialog, or **U** then **Enter** in the Termux or Linux terminal. Wait for the session to close, then reopen the bot. The menu should show **2.4.1V**.
 
 Old numeric log files stay readable. The app adds a username index when starting a bot session. New encrypted filenames include the author username and message ID, so anyone who can list files can see them. Old records keep their original IDs. The dashboard and new JSON downloads can use a later username for an older ID if available. Export again to get the new multiline format. No historical Discord messages are fetched.
 
@@ -30,7 +36,7 @@ Old numeric log files stay readable. The app adds a username index when starting
 
 1. Stop all running copies. Use **Ctrl+C** in an active terminal. If Windows detached the console in Website mode, close the relevant `discord_client.exe` process in Task Manager.
 2. Back up your existing `.env`, `config.toml`, `data` and `Logs` privately on encrypted storage. Preserve the original terminal token separately if you already set one.
-3. From 2.2.1V or earlier, install [2.4V](https://github.com/Fr5quency/Message-Saver-Discord-Bot/releases/tag/MessageSaver2.4V) once in the existing folder. Use `MessageSaverBot-Setup.exe` on Windows or `bash setup-termux.sh` on Termux and Linux. Existing configuration files are preserved. Compare the new examples with your settings.
+3. From 2.2.1V or earlier, install [2.4.1V](https://github.com/Fr5quency/Message-Saver-Discord-Bot/releases/tag/MessageSaver2.4.1V) once in the existing folder. Use `MessageSaverBot-Setup.exe` on Windows or `bash setup-termux.sh` on Termux and Linux. Existing configuration files are preserved. Compare the new examples with your settings.
 4. For later updates, use the [in-app prompt](README.md#automatic-updates). It carries existing values forward, including the terminal verifier and channel list, and fills in missing defaults. Keep the app open while it prepares the update. After a manual update, launch the bot again.
 
 ## Check your settings before restarting
@@ -51,4 +57,4 @@ Choose **1** for Terminal + Logs folder, **2** for Website only or **3** for Bot
 
 ## If you previously used plain text logs
 
-Move official bot tokens into `.env` and rotate any exposed tokens. Keep earlier plaintext files private and separate. The viewer reads encrypted files from 2.2V through 2.4V. It does not import or encrypt earlier logs. If a previous 2.2V installation already has protected logs, restore its original `.env` verifier before attempting to unlock them.
+Move official bot tokens into `.env` and rotate any exposed tokens. Keep earlier plaintext files private and separate. The viewer reads encrypted files from 2.2V through 2.4.1V. It does not import or encrypt earlier logs. If a previous 2.2V installation already has protected logs, restore its original `.env` verifier before attempting to unlock them.

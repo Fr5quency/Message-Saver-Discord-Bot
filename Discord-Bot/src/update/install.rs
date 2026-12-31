@@ -42,20 +42,8 @@ fn merge_toml(old: &str, template: &str, rollback: bool) -> Result<String> {
     fill_missing(doc.as_table_mut(), defaults.as_table());
     // Fall back to Off so the previous version cannot immediately undo a rollback.
     if rollback {
-        // Never silently broaden a recording scope on older builds.
-        ensure!(
-            !doc.contains_key("profiles"),
-            "Review and remove bot profiles before downgrading"
-        );
-        for key in [
-            "auto-update",
-            "terminal_lock_minutes",
-            "backups",
-            "desktop_notifications",
-            "low_disk_mb",
-        ] {
-            doc.remove(key);
-        }
+        doc.remove("auto-update");
+        doc.remove("Enforce-Public-dashboard");
     }
     Ok(doc.to_string())
 }
@@ -380,6 +368,22 @@ mod tests {
         let defaulted = merge_toml(old, template, false).unwrap();
         assert!(defaulted.contains("auto-update"));
         assert!(
+            crate::config::Config::parse(&defaulted)
+                .unwrap()
+                .public_dashboard
+        );
+        let private = merge_toml(
+            &format!("Enforce-Public-dashboard=Off\n{old}"),
+            template,
+            false,
+        )
+        .unwrap();
+        assert!(
+            !crate::config::Config::parse(&private)
+                .unwrap()
+                .public_dashboard
+        );
+        assert!(
             !crate::config::Config::parse(&defaulted)
                 .unwrap()
                 .auto_update
@@ -390,6 +394,7 @@ mod tests {
         assert!(upgraded.contains("# opt in"));
         let rolled_back = merge_toml(&upgraded, "port=8787", true).unwrap();
         assert!(!rolled_back.contains("auto-update"));
+        assert!(!rolled_back.contains("Enforce-Public-dashboard"));
         let config = crate::config::Config::parse(&rolled_back).unwrap();
         assert_eq!(config.port, 9100);
         assert_eq!(config.channels[0].channel, "2");
@@ -530,6 +535,7 @@ mod tests {
             .parse::<toml::Value>()
             .unwrap();
         assert_eq!(cfg["auto-update"].as_str(), Some("On"));
+        assert_eq!(cfg["Enforce-Public-dashboard"].as_str(), Some("On"));
         assert_eq!(cfg["port"].as_integer(), Some(9012));
         assert_eq!(cfg["retention_days"].as_integer(), Some(4));
         assert_eq!(cfg["save_dms"].as_bool(), Some(false));

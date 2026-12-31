@@ -10,6 +10,9 @@ async function api(path, options = {}) {
   const r = await fetch(path, {...options, cache:'no-store',redirect:'error', headers:{Authorization:`Bearer ${token}`, ...(options.headers || {})}});
   if (g !== generation) throw new Error('Session changed');
   if (r.status === 401) { lock(); throw new Error('Invalid dashboard token'); }
+  if (location.protocol==='https:' && path==='/api/stats' && !r.ok && !$('logout').hidden){
+    lock();throw new Error(tr('Public connection ended. Check the current link on the host device.'));
+  }
   if (path==='/api/stats' && r.ok && r.headers.has('x-ms-session'))token=r.headers.get('x-ms-session');
   if (!r.ok) throw new Error(await r.text() || `HTTP ${r.status}`);
   return r;
@@ -24,16 +27,16 @@ function showUpdate(update) {
   preparing = state === 'preparing' || state === 'installing';
   if (!visible) return;
   $('updateActions').hidden = preparing;
-  $('installUpdate').textContent=version==='2.3.2'?'Retry rollback':'Update';
-  $('updateTitle').textContent = version==='2.3.2' && !preparing ? 'Recovery failed · retry 2.3.2V' : preparing ? 'Preparing Message Saver ' + version + 'V' : 'Message Saver ' + version + 'V is available';
+  $('installUpdate').textContent=version==='2.4.0'?'Retry rollback':'Update';
+  $('updateTitle').textContent = version==='2.4.0' && !preparing ? 'Recovery failed · retry 2.4V' : preparing ? 'Preparing Message Saver ' + version + 'V' : 'Message Saver ' + version + 'V is available';
   if(rtl){
-    $('installUpdate').textContent=version==='2.3.2'?'إعادة محاولة الرجوع':'تحديث';
-    $('updateTitle').textContent=preparing?'جارٍ تجهيز الإصدار '+version:version==='2.3.2'?'تعذر الرجوع إلى الإصدار السابق':'يتوفر الإصدار '+version;
-    $('updateDetail').textContent=preparing?(automatic&&version!=='2.3.2'?'سيعود البوت إلى الوضع نفسه. اترك اللوحة مفتوحة لاستعادة الاتصال.':'سيغلق البوت بعد الحفظ. أعد تشغيله بعد التثبيت.') : state==='failed'?'فشل التحديث. تحقق من الشبكة والمساحة وأدوات البناء ثم أعد المحاولة.':'ستُحفظ الإعدادات والسجلات. يخفي التجاهل الإصدار حتى إعادة التشغيل.';
+    $('installUpdate').textContent=version==='2.4.0'?'إعادة محاولة الرجوع':'تحديث';
+    $('updateTitle').textContent=preparing?'جارٍ تجهيز الإصدار '+version:version==='2.4.0'?'تعذر الرجوع إلى الإصدار السابق':'يتوفر الإصدار '+version;
+    $('updateDetail').textContent=preparing?(automatic&&version!=='2.4.0'?'سيعود البوت إلى الوضع نفسه. اترك اللوحة مفتوحة لاستعادة الاتصال.':'سيغلق البوت بعد الحفظ. أعد تشغيله بعد التثبيت.') : state==='failed'?'فشل التحديث. تحقق من الشبكة والمساحة وأدوات البناء ثم أعد المحاولة.':'ستُحفظ الإعدادات والسجلات. يخفي التجاهل الإصدار حتى إعادة التشغيل.';
     return;
   }
   $('updateDetail').textContent = preparing
-    ? automatic && version!=='2.3.2'
+    ? automatic && version!=='2.4.0'
       ? 'The bot will restart in the same mode. Keep this tab open to reconnect automatically.'
       : 'The bot will finish saving and close when the update is ready. Start Message Saver again after installation.'
     : state === 'failed'
@@ -106,6 +109,7 @@ async function stats() {
     return;
   }
   if(disconnected){disconnected=0;notify('');$('workspace').hidden=false;}
+  showRemote(data.public_dashboard);
   $('diskWarning').hidden=!data.low_disk;
   automatic=!!data.release?.automatic;
   showUpdate(data.update);
@@ -173,9 +177,14 @@ const report=e=>{
     lock();notify('Connection lost. Sign in again when Message Saver is running.');
   }else if(preparing && e instanceof TypeError){
     lock();notify('The session closed during the update. Start Message Saver again and check its version.');
+  }else if(location.protocol==='https:' && token && !$('logout').hidden && (e instanceof TypeError || e.message==='HTTP 403')){
+    lock();notify(tr('Public connection ended. Check the current link on the host device.'));
   }else notify(e.message);
 };
 async function signIn(value){
+  if(location.hostname!=='127.0.0.1'&&location.protocol!=='https:'){
+    notify(tr('Open the HTTPS address before signing in.'));return;
+  }
   const g=++generation;
   token=value;
   try {
@@ -183,7 +192,9 @@ async function signIn(value){
     if(g!==generation||refreshing)return;
     $('login').hidden=true;$('workspace').hidden=false;$('logout').hidden=false;notify('');
     clearInterval(timer);timer=setInterval(()=>stats().catch(report),5000);
-    subscribe(g);
+    if(location.protocol==='https:'){
+      $('liveStatus').textContent=tr('5s refresh');feedLabel();
+    }else subscribe(g);
     await messages();
   }catch(e){
     if(g===generation && $('logout').hidden)token='';
@@ -309,8 +320,8 @@ $('check').onclick=async()=>{
   catch(e){$('check').disabled=false;report(e);}
 };
 $('rollback').onclick=async()=>{
-  if(!confirm(rtl?'هل تريد الرجوع إلى 2.3.2V وإيقاف البوتات؟ احتفظ بنسخة احتياطية. سيُعطّل التحديث التلقائي.':'Reinstall 2.3.2V and close all bots? Keep a private backup first. Your current settings, archive and logs will stay in place. Automatic installation will be turned off.'))return;
-  try{const g=generation;const result=await (await postJSON('/api/update',{action:'rollback',version:'2.3.2'})).json();if(g===generation)showUpdate(result);}
+  if(!confirm(rtl?'هل تريد الرجوع إلى 2.4V وإيقاف البوتات؟ احتفظ بنسخة احتياطية. سيُعطّل التحديث التلقائي.':'Reinstall 2.4V and close all bots? Keep a private backup first. Your current settings, archive and logs will stay in place. Automatic installation will be turned off.'))return;
+  try{const g=generation;const result=await (await postJSON('/api/update',{action:'rollback',version:'2.4.0'})).json();if(g===generation)showUpdate(result);}
   catch(e){report(e);}
 };
 async function loadConfig(){
@@ -318,11 +329,11 @@ async function loadConfig(){
   const result=await (await api('/api/settings')).json();
   if(g!==generation)return;
   showSettings(result.settings);original=result.text;$('config').value=original;$('saveConfig').disabled=false;
-  $('configNote').textContent=tr('Editing config.toml · Restart required after saving');
+  $('configNote').textContent=tr('Editing config.toml · Public access changes within seconds');
 }
 $('reloadConfig').onclick=()=>{if(confirm(tr('Discard unsaved changes and reload config.toml?')))loadConfig().catch(report);};
 $('saveConfig').onclick=async()=>{
-  if(original===null||!confirm(tr('Save config.toml? After restart, retention and channel changes can delete archived messages or expand recording. Confirm that recording is authorized.')))return;
+  if(original===null||!confirm(tr('Save config.toml? Public access changes within seconds. After restart, retention and channel changes can delete archived messages or expand recording. Confirm that recording is authorized.')))return;
   const g=generation;
   $('saveConfig').disabled=true;
   try{
@@ -330,7 +341,7 @@ $('saveConfig').onclick=async()=>{
     if(g!==generation)return;
 
     await postJSON('/api/settings',{original,text,confirmed:true});
-    if(g===generation){await loadConfig();if(g!==generation)return;$('configNote').textContent=tr('Saved. Restart Message Saver to apply changes.');}
+    if(g===generation){await loadConfig();if(g!==generation)return;$('configNote').textContent=tr('Saved. Public access changes within seconds. Restart for other changes.');}
   }catch(e){if(g===generation)$('configNote').textContent=tr(e.message);}
   finally{if(g===generation)$('saveConfig').disabled=false;}
 };

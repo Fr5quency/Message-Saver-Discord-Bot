@@ -85,7 +85,7 @@ fn parse_release(data: &[u8]) -> Option<Offer> {
     })
 }
 
-async fn get(client: &Client, url: String, max: usize, seconds: u64) -> Result<Vec<u8>> {
+pub(crate) async fn get(client: &Client, url: String, max: usize, seconds: u64) -> Result<Vec<u8>> {
     let mut response = client
         .get(url)
         .timeout(Duration::from_secs(seconds))
@@ -117,22 +117,22 @@ async fn prepare(client: &Client, offer: &Offer) -> Result<Prepared> {
     tokio::task::spawn_blocking(move || Prepared::stage(&version, &bytes)).await?
 }
 
-// Recovery target for 2.4.0. Only these two already published, verified
+// Recovery target for 2.4.1. Only these two already published, verified
 // installers are accepted. No URLs, hashes or paths are supplied by the UI.
-const PREVIOUS: &str = "2.3.2";
+const PREVIOUS: &str = "2.4.0";
 fn previous() -> Offer {
     #[cfg(windows)]
     let (size, hash) = (
-        6608398,
-        "36d033dabe0961151453cdda6d71d3e109541021f727bd5a69664bed8234b693",
+        6826928,
+        "a1ceb0a87ac4e4d449bfbe10707a500b22262ba8c79bf7dc297379f7ed534ab6",
     );
     #[cfg(not(windows))]
     let (size, hash) = (
         3256,
-        "598567a8091670314a54d37f8e476397c3b17ee9014e7dd0dd4a57c13aea5dd7",
+        "819ed6570533b43381b17721440340e46948fa052738ef07b8886039dbcdf38b",
     );
     Offer {
-        tag: "MessageSaver2.3.2V".into(),
+        tag: "MessageSaver2.4V".into(),
         version: PREVIOUS.into(),
         size,
         hash: hash.into(),
@@ -140,7 +140,7 @@ fn previous() -> Offer {
 }
 pub async fn rollback() -> Result<()> {
     ensure!(Prepared::installed(), "Run from the installation folder");
-    println!("Reinstalling 2.3.2V with automatic installation turned off.");
+    println!("Reinstalling 2.4V with automatic installation turned off.");
     let client = Client::builder()
         .https_only(true)
         .user_agent(concat!("MessageSaver/", env!("CARGO_PKG_VERSION")))

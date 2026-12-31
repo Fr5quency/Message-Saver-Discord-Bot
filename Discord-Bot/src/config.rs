@@ -19,6 +19,9 @@ pub struct Profile {
     #[serde(default)]
     pub channels: Vec<String>,
 }
+fn enabled() -> bool {
+    true
+}
 fn hour() -> u64 {
     60
 }
@@ -39,12 +42,14 @@ pub struct Config {
     pub backups: Option<bool>,
     pub retention_days: u32,
     pub port: u16,
-    #[serde(
-        default,
-        rename = "auto-update",
-        deserialize_with = "parse_auto_update"
-    )]
+    #[serde(default, rename = "auto-update", deserialize_with = "parse_switch")]
     pub auto_update: bool,
+    #[serde(
+        default = "enabled",
+        rename = "Enforce-Public-dashboard",
+        deserialize_with = "parse_switch"
+    )]
+    pub public_dashboard: bool,
     #[serde(default)]
     pub archive_all_servers: bool,
     #[serde(default)]
@@ -53,7 +58,7 @@ pub struct Config {
     pub channels: Vec<Channel>,
 }
 
-fn parse_auto_update<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
+fn parse_switch<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
     #[derive(Deserialize)]
     #[serde(untagged)]
     enum Setting {
@@ -64,12 +69,12 @@ fn parse_auto_update<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::
         Setting::Flag(value) => Ok(value),
         Setting::Word(word) if word.eq_ignore_ascii_case("on") => Ok(true),
         Setting::Word(word) if word.eq_ignore_ascii_case("off") => Ok(false),
-        _ => Err(serde::de::Error::custom("auto-update must be On or Off")),
+        _ => Err(serde::de::Error::custom("Expected On or Off")),
     }
 }
 
 // TOML requires quotes around words. Accept the shorthand auto-update=On
-// only for this top-level key, leaving comments and all other values intact.
+// only for these two top-level keys, leaving comments and all other values intact.
 pub fn normalized_toml(text: &str) -> String {
     let mut result = String::with_capacity(text.len());
     let mut root = true;
@@ -80,7 +85,7 @@ pub fn normalized_toml(text: &str) -> String {
         if root {
             if let Some((key, rhs)) = line.split_once('=') {
                 let word = rhs.split('#').next().unwrap_or_default().trim();
-                if key.trim() == "auto-update"
+                if matches!(key.trim(), "auto-update" | "Enforce-Public-dashboard")
                     && (word.eq_ignore_ascii_case("on") || word.eq_ignore_ascii_case("off"))
                 {
                     result.push_str(&line.replacen(word, &format!("\"{word}\""), 1));
@@ -234,6 +239,35 @@ impl Secrets {
 mod tests {
     use super::*;
 
+    #[test]
+    fn public_dashboard_switch() {
+        let read = |s: &str| {
+            Config::parse(&format!("port=8787\nretention_days=5\n{s}")).map(|c| c.public_dashboard)
+        };
+        assert!(read("").unwrap());
+        for value in [
+            "Enforce-Public-dashboard=On",
+            "Enforce-Public-dashboard = 'On'",
+            "Enforce-Public-dashboard=true",
+        ] {
+            assert!(read(value).unwrap());
+        }
+        for value in [
+            "Enforce-Public-dashboard=Off # local",
+            "Enforce-Public-dashboard = 'off'",
+            "Enforce-Public-dashboard=false",
+        ] {
+            assert!(!read(value).unwrap());
+        }
+        assert!(read("Enforce-Public-dashboard=public").is_err());
+        assert!(read("Enforce-Public-dashboard=Off\nEnforce-Public-dashboard=On").is_err());
+        assert!(read("[[channels]]\nguild='1'\nchannel='2'\nEnforce-Public-dashboard=On").is_err());
+        assert!(
+            Config::parse(include_str!("../config.example.toml"))
+                .unwrap()
+                .public_dashboard
+        );
+    }
     #[test]
     fn auto_update_is_opt_in() {
         let base = "port=8787\nretention_days=7\n";

@@ -1,25 +1,31 @@
 <img width="1774" height="887" alt="Message Saver Bot artwork" src="https://github.com/user-attachments/assets/8fd9c5e5-c2f8-4975-9d97-80a2681bb0d3" />
 
-## Message Saver 2.4V for Windows, Android (Termux) and Linux
+## Message Saver 2.4.1V for Windows, Android (Termux) and Linux
 
-[Download Windows installer](https://github.com/Fr5quency/Message-Saver-Discord-Bot/releases/download/MessageSaver2.4V/MessageSaverBot-Setup.exe) · [Download Termux and Linux installer](https://github.com/Fr5quency/Message-Saver-Discord-Bot/releases/download/MessageSaver2.4V/setup-termux.sh)
+[Download Windows installer](https://github.com/Fr5quency/Message-Saver-Discord-Bot/releases/download/MessageSaver2.4.1V/MessageSaverBot-Setup.exe) · [Download Termux and Linux installer](https://github.com/Fr5quency/Message-Saver-Discord-Bot/releases/download/MessageSaver2.4.1V/setup-termux.sh)
 
-### What's new in 2.4V
+### Public HTTPS dashboard
 
-- **Recovery** restarts a crashed worker in the same mode. Three retries in five minutes prevent restart loops. Future in-app upgrades keep the previous files until the new worker starts and restore them if startup fails.
-- **Archive** streams changes to the first page. **Explore** opens servers and channels. Search for exact phrases, up to 50 comma-separated author IDs, character ranges and messages with or without attachments. Only the attachment count is recorded from 2.4V onward.
-- **Notifications** shows bot events, errors, backups and update history with dates, outcomes and available release notes. **Bots → Run checks** checks configuration, SQLite, disk space and cached permissions.
-- **Activity** shows text and encrypted file usage by server. The dashboard warns below 512 MiB free by default.
-- **Settings** adds visual controls and bot profiles with recording, DM, channel and retention limits. The advanced TOML editor remains available.
-- **العربية** switches the dashboard to Arabic with a right-to-left layout. In a compatible browser, choose **Install app** or **Add to Home Screen** on the same device. The installed dashboard still needs the local bot running. It never caches your archive offline.
+**The public login page is on by default in Website only and Both.** For local access only, set `Enforce-Public-dashboard = "Off"` in `config.toml` before starting the bot. Put the setting above any `[[channels]]` or `[[profiles]]` sections. Terminal and offline log modes never start a web server.
 
-**Upgrading from 2.3.2V** with `auto-update=On` resumes your previous mode and unlocked dashboard tabs. Manual updates and versions through 2.3.1V require a final reopen. Automatic installation stays **Off** by default. The menu and executable use **2.4.0**.
+1. Use a long, random `DASHBOARD_TOKEN` in `.env`. Choose **2 · Website only** or **3 · Both** and leave the bot running.
+2. Sign in on the host at [http://127.0.0.1:8787](http://127.0.0.1:8787) or your configured port. Under **Overview → Public dashboard**, wait for **HTTPS active** and choose **Copy HTTPS link**.
+3. Save the link privately and test it on your phone over mobile data before leaving. Check the exact HTTPS address and enter your dashboard token. Never put the token in the URL. Anyone with the token can read, export or delete messages, control bots and change settings.
+4. To disconnect public access, clear **Settings → Public dashboard** and save, or edit the file. The bot checks this switch every two seconds. You can always sign in locally. A remote tab checks for changes every five seconds.
 
-Keep private backups. Profiles follow the order of your bot tokens. They only restrict the global recording scope. Review and remove profiles before a manual downgrade to 2.3.2V. Automatic recovery after a failed upgrade preserves the previous configuration.
+```toml
+Enforce-Public-dashboard = "On"
+```
+
+The app also accepts `Enforce-Public-dashboard=On` and `Enforce-Public-dashboard=Off`. A missing key defaults to On. A missing or invalid configuration file disables public access.
+
+The automatic address is temporary. Cloudflare terminates TLS and handles token and archive traffic. Copy the new address after a restart or update. Windows x64 and supported Linux builds fetch and verify cloudflared on first use. Android Termux users should run `pkg install cloudflared`. For a fixed address, see the HTTPS proxy instructions in README.md.
+
+Upgrading to 2.4.1V enables the public dashboard when the setting is absent. If you want local access only, stop the old version, install manually and set the switch to Off before launching. Versions through 2.4V reject the new key. Rollback to 2.4V removes the switch and turns off automatic installation.
 
 ### Update an existing installation
 
-Back up your settings and logs privately first. **2.3.2V**, **2.3.1V**, **2.3V** and **2.2.4V** check at startup and every three minutes. **2.2.2V** and **2.2.3V** check every six hours or when restarted. The menu shows **2.4.0V** after upgrading. The internal version number is **2.4.0**.
+Back up your settings and logs privately first. **2.4V**, **2.3.2V**, **2.3.1V**, **2.3V** and **2.2.4V** check at startup and every three minutes. **2.2.2V** and **2.2.3V** check every six hours or when restarted. The menu shows **2.4.1V** after upgrading. The internal version number is **2.4.1**.
 
 - **Dashboard** — Sign in and click **Update** or **Ignore**.
 - **Windows terminal** — Choose **Yes** to update or **No** to ignore.
@@ -37,7 +43,7 @@ For manual upgrades, stop all running copies first. Back up `.env`, `config.toml
 
 1. Download and run **MessageSaverBot-Setup.exe**. The installer is unsigned. For an upgrade, choose the same installation folder.
 2. Open **Start → Message Saver Bot V2 → Open Setup Folder**. For a first install, follow **First setup** below.
-3. Open **Start → Message Saver Bot V2 → Start Bot** and check for **2.4.0V**. Use **Open Protected Logs** to browse offline.
+3. Open **Start → Message Saver Bot V2 → Start Bot** and check for **2.4.1V**. Use **Open Protected Logs** to browse offline.
 
 ### Android with Termux
 
@@ -45,14 +51,14 @@ For manual upgrades, stop all running copies first. Back up `.env`, `config.toml
 
    ```bash
    pkg update
-   pkg install rust clang make curl tar sed coreutils nano
+   pkg install rust clang make curl tar cloudflared sed coreutils nano
    ```
 
 2. Download **setup-termux.sh** directly into your Termux home folder and run it. This method needs no shared storage permission.
 
    ```bash
    cd ~
-   curl -fL https://github.com/Fr5quency/Message-Saver-Discord-Bot/releases/download/MessageSaver2.4V/setup-termux.sh -o setup-termux-2.4.0.sh && bash setup-termux-2.4.0.sh
+   curl -fL https://github.com/Fr5quency/Message-Saver-Discord-Bot/releases/download/MessageSaver2.4.1V/setup-termux.sh -o setup-termux-2.4.1.sh && bash setup-termux-2.4.1.sh
    ```
 
 3. Keep Termux open while the bot builds. When installation finishes, follow **First setup** if needed, then run the launcher.
@@ -70,11 +76,11 @@ For manual upgrades, stop all running copies first. Back up `.env`, `config.toml
    sudo apt install build-essential curl tar sed coreutils nano
    ```
 
-2. After installing Rust, open a new terminal and run the following as your normal user. The installer downloads the fixed 2.4V source, runs the tests and builds locally.
+2. After installing Rust, open a new terminal and run the following as your normal user. The installer downloads the fixed 2.4.1V source, runs the tests and builds locally.
 
    ```bash
    cd ~
-   curl -fL https://github.com/Fr5quency/Message-Saver-Discord-Bot/releases/download/MessageSaver2.4V/setup-termux.sh -o setup-termux-2.4.0.sh && bash setup-termux-2.4.0.sh
+   curl -fL https://github.com/Fr5quency/Message-Saver-Discord-Bot/releases/download/MessageSaver2.4.1V/setup-termux.sh -o setup-termux-2.4.1.sh && bash setup-termux-2.4.1.sh
    ```
 
 3. Follow **First setup** if needed, then run the launcher.
@@ -99,7 +105,7 @@ nano config.toml
 
 ### Check the installation
 
-The startup menu should show **Message Saver 2.4.0V**. In modes **2** and **3**, open the [local dashboard](http://127.0.0.1:8787) on the same device if using the default port. To open existing logs in Termux or Linux without starting another bot, choose **4** or run the following command.
+The startup menu should show **Message Saver 2.4.1V**. In modes **2** and **3**, open the [local dashboard](http://127.0.0.1:8787) on the same device if using the default port. To open existing logs in Termux or Linux without starting another bot, choose **4** or run the following command.
 
 ```bash
 bash ~/.local/share/message-saver-bot/start-bot.sh --logs

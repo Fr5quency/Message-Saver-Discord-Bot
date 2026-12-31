@@ -194,3 +194,6 @@ fieldset{border:1px solid var(--line);border-radius:14px;min-width:0;padding:16p
 [dir=rtl] .fleet td:nth-child(5):before{content:"إعادة الاتصال"}
 [dir=rtl] .fleet td:nth-child(6):before{content:"الأخطاء"}
 }
+#remoteLink{font:14px/1.5 ui-monospace,monospace;color:var(--mint);margin-top:14px}
+#remote .hint{margin-bottom:0}
+#remote .actions:has(button[hidden]){display:none}

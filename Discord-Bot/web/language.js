@@ -1,11 +1,29 @@
 'use strict';
 // Translate interface strings only. Archive content, user names, IDs and TOML
 // are never used as translation keys or sent to a translation service.
-const arabic=new Map(`Install app|تثبيت التطبيق
+const arabic=new Map(`Public dashboard|لوحة التحكم العامة
+PUBLIC DASHBOARD · HTTPS|لوحة التحكم العامة · HTTPS
+HTTPS active|اتصال HTTPS نشط
+HTTPS proxy|وكيل HTTPS
+Copy HTTPS link|نسخ رابط HTTPS
+HTTPS link copied.|تم نسخ رابط HTTPS.
+Copy the selected link.|انسخ الرابط المحدد.
+Local only|محلي فقط
+Temporary Cloudflare link. Copy it before leaving. It may change after a restart. Keep your token private.|رابط مؤقت من Cloudflare. انسخه قبل المغادرة. قد يتغير بعد إعادة التشغيل. حافظ على سرية الرمز.
+Use your configured HTTPS address. Check it from another device before leaving.|استخدم عنوان HTTPS الذي أعددته. اختبره من جهاز آخر قبل المغادرة.
+Preparing the HTTPS tunnel. Your local dashboard is available.|جارٍ إعداد اتصال HTTPS. اللوحة المحلية متاحة.
+The tunnel is unavailable. Retrying automatically. Check your connection and firewall.|الاتصال العام غير متاح. ستتم إعادة المحاولة تلقائياً. تحقق من الشبكة وجدار الحماية.
+Check PUBLIC_DASHBOARD_URL in .env and restart. Use an HTTPS domain without a path.|راجع PUBLIC_DASHBOARD_URL في ‎.env وأعد التشغيل. استخدم نطاق HTTPS دون مسار.
+Install cloudflared with pkg install cloudflared and check your network. Retrying automatically.|ثبّت cloudflared باستخدام pkg install cloudflared وتحقق من الشبكة. ستتم إعادة المحاولة تلقائياً.
+Public access is off. You can change it in Settings.|الوصول العام معطّل. يمكنك تغييره من الإعدادات.
+Open the HTTPS address before signing in.|افتح رابط HTTPS قبل تسجيل الدخول.
+Public connection ended. Check the current link on the host device.|انتهى الاتصال العام. تحقق من الرابط الحالي على الجهاز المضيف.
+Public access changes within seconds after saving. On publishes the login page through Cloudflare or your configured HTTPS proxy. Anyone with the token has full dashboard access. Off keeps it on this device.|يتغير الوصول العام خلال ثوانٍ من الحفظ. يتيح التشغيل صفحة الدخول عبر Cloudflare أو وكيل HTTPS الذي أعددته. يتيح الرمز التحكم الكامل باللوحة. يقتصر الوصول على هذا الجهاز عند التعطيل.
+Install app|تثبيت التطبيق
 Lock dashboard|قفل اللوحة
 FR5QUENCY / LOCAL ARCHIVE|FR5QUENCY / الأرشيف المحلي
 Unlock your archive|افتح أرشيفك
-Enter the dashboard token from your .env file. This tab stays signed in across automatic updates. Lock it before you leave.|أدخل رمز اللوحة من ملف ‎.env. سيبقى تسجيل الدخول فعالاً خلال التحديث التلقائي. اقفل اللوحة قبل المغادرة.
+Enter the dashboard token from your .env file. Temporary HTTPS links can change after updates. Lock it before you leave.|أدخل رمز اللوحة من ملف ‎.env. قد تتغير روابط HTTPS المؤقتة بعد التحديثات. اقفل اللوحة قبل المغادرة.
 Dashboard token|رمز لوحة التحكم
 Enter DASHBOARD_TOKEN|أدخل DASHBOARD_TOKEN
 Unlock dashboard →|فتح لوحة التحكم ←
@@ -126,12 +144,12 @@ Enable browser alerts|تفعيل إشعارات المتصفح
 Disable browser alerts|إيقاف إشعارات المتصفح
 Software updates|تحديثات البرنامج
 Check for updates|البحث عن تحديثات
-Roll back to 2.3.2V|الرجوع إلى 2.3.2V
+Roll back to 2.4V|الرجوع إلى 2.4V
 Latest changelog|آخر التغييرات
 Configuration|إعدادات البرنامج
 Reload file|إعادة تحميل الملف
 Save config.toml|حفظ config.toml
-Changes apply at restart. A shorter retention period or narrower channel list can permanently remove messages. Enabling all servers changes who is recorded. Obtain permission and notify members first.|تُطبّق التغييرات بعد إعادة التشغيل. قد يؤدي تقليل المدة أو القنوات إلى حذف رسائل نهائياً. احصل على الإذن وأبلغ الأعضاء قبل تفعيل كل الخوادم.
+Except for public access, changes apply at restart. A shorter retention period or narrower channel list can permanently remove messages. Enabling all servers changes who is recorded. Obtain permission and notify members first.|باستثناء الوصول العام، تُطبّق التغييرات بعد إعادة التشغيل. قد يؤدي تقليل المدة أو القنوات إلى حذف رسائل نهائياً. احصل على الإذن وأبلغ الأعضاء قبل تفعيل كل الخوادم.
 Retention days|أيام الحفظ
 Dashboard port|منفذ اللوحة
 Terminal lock in minutes|قفل الطرفية بالدقائق
@@ -198,13 +216,13 @@ Live · Newest first|مباشر · الأحدث أولاً
 Newest first · Checking every five seconds|الأحدث أولاً · فحص كل خمس ثوانٍ
 Live view paused · Recording continues|العرض متوقف مؤقتاً · الحفظ مستمر
 Older messages · Return to page 1 for live updates|رسائل قديمة · ارجع للصفحة الأولى للعرض المباشر
-Editing config.toml · Restart required after saving|تعديل config.toml · أعد التشغيل بعد الحفظ
-Saved. Restart Message Saver to apply changes.|تم الحفظ. أعد تشغيل البرنامج لتطبيق التغييرات.
+Editing config.toml · Public access changes within seconds|تعديل config.toml · يتغير الوصول العام خلال ثوانٍ
+Saved. Public access changes within seconds. Restart for other changes.|تم الحفظ. يتغير الوصول العام خلال ثوانٍ. أعد التشغيل لباقي التغييرات.
 Visual changes pending. Save or reload before editing TOML.|تعديلات معلّقة. احفظ أو أعد التحميل قبل تعديل TOML.
 Review the highlighted fields.|راجع الحقول المحددة.
 Use one server and channel pair per line.|أدخل معرّف الخادم والقناة في كل سطر.
 Every bot already has a profile.|لكل بوت ملف بالفعل.
-Save config.toml? After restart, retention and channel changes can delete archived messages or expand recording. Confirm that recording is authorized.|هل تريد حفظ الإعدادات؟ قد تُحذف رسائل أو يتسع نطاق الحفظ عند إعادة التشغيل. تأكد من الإذن.
+Save config.toml? Public access changes within seconds. After restart, retention and channel changes can delete archived messages or expand recording. Confirm that recording is authorized.|هل تريد حفظ الإعدادات؟ سيتغير الوصول العام خلال ثوانٍ. قد تُحذف رسائل أو يتسع نطاق الحفظ عند إعادة التشغيل. تأكد من الإذن.
 Discard unsaved changes and reload config.toml?|هل تريد تجاهل التعديلات وإعادة تحميل الملف؟
 Delete this author’s messages and stop saving their posts across all servers?|هل تريد حذف رسائل الكاتب وإيقاف حفظها في كل الخوادم؟`.split('\n').map(row=>row.split('|')));
 let rtl=false;
@@ -216,7 +234,7 @@ function localize(){
   const language=document.getElementById('language');
   language.textContent=rtl?'English':'العربية';language.lang=rtl?'en':'ar';
   if(!rtl)return;
-  document.querySelector('footer').textContent='Message Saver  /  2.4.0V  ·  لوحة محلية';
+  document.querySelector('footer').textContent='Message Saver  /  2.4.1V  ·  لوحة محلية';
   const nodes=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);
   while(nodes.nextNode()){
     const node=nodes.currentNode,key=node.data.trim().replace(/\s+/g,' ');

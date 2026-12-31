@@ -18,3 +18,5 @@
 
 .message-saver.worker.lock
 .message-saver-session-*/
+
+.message-saver-tools/

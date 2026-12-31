@@ -17,7 +17,7 @@ use axum::{
 };
 use serde::Deserialize;
 use serde_json::json;
-use std::sync::Arc;
+use std::{future::IntoFuture, sync::Arc};
 
 #[derive(Clone)]
 struct App {
@@ -25,6 +25,7 @@ struct App {
     cfg: Arc<Config>,
     statuses: Statuses,
     auth: Arc<Auth>,
+    remote: crate::remote::Remote,
     backups: crate::backup::Shared,
     updates: crate::update::Updates,
 }
@@ -60,16 +61,11 @@ fn validate(f: &Filter) -> std::result::Result<(), (StatusCode, &'static str)> {
     }
     Ok(())
 }
-async fn security(State(a): State<App>, req: Request, next: Next) -> Response {
-    // Enforce the expected Host to defend against DNS rebinding. No CORS.
-    let host = req
-        .headers()
-        .get(header::HOST)
-        .and_then(|v| v.to_str().ok());
-    let expected = format!("127.0.0.1:{}", a.cfg.port);
-    if host != Some(expected.as_str()) {
+async fn security(State(a): State<App>, mut req: Request, next: Next) -> Response {
+    let Some(public) = a.remote.scope(req.headers(), a.cfg.port) else {
         return StatusCode::FORBIDDEN.into_response();
-    }
+    };
+    let auth = if public { &a.remote.auth } else { &a.auth };
     let stats_request = req.method() == axum::http::Method::GET && req.uri().path() == "/api/stats";
     if req.uri().path().starts_with("/api/") {
         let token = req
@@ -77,23 +73,50 @@ async fn security(State(a): State<App>, req: Request, next: Next) -> Response {
             .get(header::AUTHORIZATION)
             .and_then(|v| v.to_str().ok())
             .and_then(|v| v.strip_prefix("Bearer "));
-        if let Some(origin) = req.headers().get(header::ORIGIN) {
-            if origin.to_str().ok() != Some(format!("http://{expected}").as_str()) {
-                return StatusCode::FORBIDDEN.into_response();
+        if public {
+            if let Err(code) = a
+                .remote
+                .authorize(req.headers(), token.unwrap_or(""), stats_request)
+            {
+                return if code == 429 {
+                    (
+                        StatusCode::TOO_MANY_REQUESTS,
+                        [(header::RETRY_AFTER, "60")],
+                        "Too many attempts. Try again in one minute.",
+                    )
+                        .into_response()
+                } else {
+                    (StatusCode::UNAUTHORIZED, "Invalid dashboard token").into_response()
+                };
             }
-        }
-        if !token.is_some_and(|s| a.auth.allows(s, stats_request)) {
+            // Poll on public connections. Quick Tunnels lack SSE support and
+            // a long-lived response could continue after public access is off.
+            if req.uri().path() == "/api/stream" {
+                return StatusCode::NOT_FOUND.into_response();
+            }
+        } else if !token.is_some_and(|s| auth.allows(s, stats_request)) {
             return (StatusCode::UNAUTHORIZED, "Invalid dashboard token").into_response();
         }
+        req.extensions_mut().insert(auth.clone());
     }
     let _active = a.db.activity.read().await;
     let mut res = next.run(req).await;
     if stats_request && res.status().is_success() {
-        let mut session = HeaderValue::from_str(a.auth.browser()).expect("ASCII session");
+        let mut session = HeaderValue::from_str(auth.browser()).expect("ASCII session");
         session.set_sensitive(true);
         res.headers_mut().insert("x-ms-session", session);
     }
     let h = res.headers_mut();
+    if public {
+        h.insert(
+            header::STRICT_TRANSPORT_SECURITY,
+            HeaderValue::from_static("max-age=86400"),
+        );
+        h.insert(
+            "x-robots-tag",
+            HeaderValue::from_static("noindex, nofollow, noarchive"),
+        );
+    }
     h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     h.insert(
         header::X_CONTENT_TYPE_OPTIONS,
@@ -112,7 +135,7 @@ async fn stats(State(a): State<App>) -> ApiResult {
     let bots = a.statuses.read().await.clone();
     let revision = a.db.revision().await.map_err(internal)?;
     let backup = a.backups.lock().unwrap().clone();
-    Ok(Json(json!({"low_disk":crate::insights::free().is_some_and(|n|n<a.cfg.low_disk_mb*1048576),"backup":backup,"time":now(),"revision":revision,"release":a.updates.info(),"update":a.updates.status(),"count":count,"bots":bots,"retention_days":a.cfg.retention_days,"channels":a.cfg.channels.len(),"archive_all_servers":a.cfg.archive_all_servers})).into_response())
+    Ok(Json(json!({"public_dashboard":a.remote.status(),"low_disk":crate::insights::free().is_some_and(|n|n<a.cfg.low_disk_mb*1048576),"backup":backup,"time":now(),"revision":revision,"release":a.updates.info(),"update":a.updates.status(),"count":count,"bots":bots,"retention_days":a.cfg.retention_days,"channels":a.cfg.channels.len(),"archive_all_servers":a.cfg.archive_all_servers})).into_response())
 }
 async fn messages(State(a): State<App>, Query(f): Query<Filter>) -> ApiResult {
     validate(&f)?;
@@ -224,12 +247,6 @@ struct Decision {
     action: String,
 }
 async fn decide(State(a): State<App>, Json(d): Json<Decision>) -> ApiResult {
-    if d.action == "rollback" && Config::settings().is_ok_and(|c| !c.profiles.is_empty()) {
-        return Err((
-            StatusCode::CONFLICT,
-            "Review and remove profiles before downgrading. 2.3.2V cannot enforce per-bot limits.",
-        ));
-    }
     if !a.updates.decide(&d.version, &d.action) {
         return Err((
             StatusCode::CONFLICT,
@@ -347,7 +364,9 @@ pub async fn serve(
     mode: crate::access::Mode,
     updates: crate::update::Updates,
 ) -> Result<()> {
+    let remote = crate::remote::Remote::new(&auth);
     let a = App {
+        remote: remote.clone(),
         db,
         cfg,
         statuses,
@@ -435,12 +454,11 @@ pub async fn serve(
         .route("/version", get(|| async { env!("CARGO_PKG_VERSION") }))
         .route(
             "/api/reload",
-            post(|State(a): State<App>| async move {
-                a.auth
-                    .ticket()
-                    .map(Json)
-                    .ok_or(StatusCode::TOO_MANY_REQUESTS)
-            }),
+            post(
+                |axum::Extension(auth): axum::Extension<Arc<Auth>>| async move {
+                    auth.ticket().map(Json).ok_or(StatusCode::TOO_MANY_REQUESTS)
+                },
+            ),
         )
         .route("/api/stream", get(extra::stream))
         .route("/api/explorer", get(extra::explorer))
@@ -460,6 +478,9 @@ pub async fn serve(
         .with_state(a.clone())
         .layer(middleware::from_fn_with_state(a.clone(), security));
     println!("Dashboard: http://127.0.0.1:{}", a.cfg.port);
+    if a.cfg.public_dashboard {
+        println!("Public HTTPS login enabled. Copy the link from the unlocked dashboard. Set Enforce-Public-dashboard=Off for local access only.");
+    }
     if mode == crate::access::Mode::Website {
         #[cfg(windows)]
         {
@@ -473,7 +494,10 @@ pub async fn serve(
             }
         }
     }
-    axum::serve(listener, app).await?;
+    tokio::select! {
+        result=axum::serve(listener,app).into_future()=>result?,
+        _=remote.manage(a.cfg.port,a.cfg.public_dashboard)=>anyhow::bail!("Dashboard manager stopped")
+    }
     Ok(())
 }
 
@@ -518,6 +542,10 @@ mod tests {
             cfg: Arc::new(toml::from_str("port=8787\nretention_days=7").unwrap()),
             statuses: Arc::new(tokio::sync::RwLock::new(vec![bot])),
             backups: Default::default(),
+            remote: crate::remote::Remote::new(&Auth::new(
+                "test".into(),
+                &crate::session::random(),
+            )),
             auth: Arc::new(Auth::new("test".into(), &crate::session::random())),
             updates: Default::default(),
         };

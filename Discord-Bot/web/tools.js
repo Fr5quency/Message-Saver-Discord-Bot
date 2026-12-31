@@ -36,6 +36,7 @@ async function subscribe(g){
 }
 
 function resetTools(){
+  showRemote(null);
   stopStream();pendingFeed=null;
   for(const id of ['events','checks','tree','profiles','serverSizes'])$(id).replaceChildren();
   $('visual').reset();$('visual').hidden=true;$('raw').open=false;$('diskWarning').hidden=true;
@@ -113,7 +114,7 @@ async function diagnose(){
   }
 }
 const numbers=['port','retention_days','terminal_lock_minutes','low_disk_mb'];
-const flags=['auto-update','archive_all_servers','save_dms'];
+const flags=['Enforce-Public-dashboard','auto-update','archive_all_servers','save_dms'];
 const optional=['desktop_notifications','backups'];
 function profile(p){
   const box=document.createElement('fieldset');
@@ -164,7 +165,37 @@ async function preview(){
   });
   return (await (await postJSON('/api/preview',{original,settings})).json()).text;
 }
+function showRemote(remote){
+  const link=$('remoteLink'),button=$('copyRemote');
+  const valid=remote?.url?.startsWith('https://');
+  $('remote').hidden=!remote;
+  link.hidden=button.hidden=!valid;
+  if(link.value!==(valid?remote.url:''))link.value=valid?remote.url:'';
+  const messages={
+    quick:['HTTPS active','Temporary Cloudflare link. Copy it before leaving. It may change after a restart. Keep your token private.'],
+    fixed:['HTTPS proxy','Use your configured HTTPS address. Check it from another device before leaving.'],
+    starting:['Connecting','Preparing the HTTPS tunnel. Your local dashboard is available.'],
+    retry:['Local only','The tunnel is unavailable. Retrying automatically. Check your connection and firewall.'],
+    invalid:['Local only','Check PUBLIC_DASHBOARD_URL in .env and restart. Use an HTTPS domain without a path.'],
+    termux:['Local only','Install cloudflared with pkg install cloudflared and check your network. Retrying automatically.'],
+    local:['Local only','Public access is off. You can change it in Settings.']
+  };
+  const [state,hint]=messages[remote?.state]||messages.local;
+  $('remoteState').textContent=remote?tr(state):'';
+  $('remoteState').classList.toggle('online',!!valid);
+  $('remoteHint').textContent=remote?tr(hint):'';
+}
 function setupTools(){
+  if(location.protocol==='https:'){
+    $('loginLocation').textContent=tr('PUBLIC DASHBOARD · HTTPS');
+    document.querySelector('footer').textContent='Message Saver  /  '+build+'V  ·  '+tr('Public dashboard');
+  }
+  $('copyRemote').onclick=async()=>{
+    const field=$('remoteLink');
+    if(!field.value)return;
+    try{await navigator.clipboard.writeText(field.value);notify(tr('HTTPS link copied.'));}
+    catch{field.focus();field.select();notify(tr('Copy the selected link.'));}
+  };
   $('visual').oninput=dirty;$('visual').onchange=dirty;$('visual').onsubmit=e=>e.preventDefault();
   $('config').oninput=()=>{$('visual').hidden=true;};
   $('addProfile').onclick=()=>{

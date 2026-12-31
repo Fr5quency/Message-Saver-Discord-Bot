@@ -10,6 +10,7 @@ mod history;
 mod insights;
 mod logs;
 mod names;
+mod remote;
 mod restart;
 mod session;
 mod supervisor;

@@ -1,10 +1,32 @@
-# Message Saver Discord Bot · 2.4V
+# Message Saver Discord Bot · 2.4.1V
 
-Save new Discord messages on your device in encrypted files, a local dashboard, or both. You choose the output each time you start the bot.
+Save new Discord messages on your device in encrypted files, a token-protected dashboard, or both. You choose the output each time you start the bot.
 
-[Windows installer](https://github.com/Fr5quency/Message-Saver-Discord-Bot/releases/download/MessageSaver2.4V/MessageSaverBot-Setup.exe) · [Termux and Linux installer](https://github.com/Fr5quency/Message-Saver-Discord-Bot/releases/download/MessageSaver2.4V/setup-termux.sh) · [Updating an existing installation](MIGRATION.md)
+[Windows installer](https://github.com/Fr5quency/Message-Saver-Discord-Bot/releases/download/MessageSaver2.4.1V/MessageSaverBot-Setup.exe) · [Termux and Linux installer](https://github.com/Fr5quency/Message-Saver-Discord-Bot/releases/download/MessageSaver2.4.1V/setup-termux.sh) · [Updating an existing installation](MIGRATION.md)
 
 **Already installed?** [Set up your tokens](#tokens) → [choose which messages to save](#recording) → [start the bot](#startup).
+
+## Public HTTPS dashboard
+
+**The public login page is on by default in Website only and Both.** For local access only, set `Enforce-Public-dashboard = "Off"` in `config.toml` before starting the bot. Put the setting above any `[[channels]]` or `[[profiles]]` sections. Terminal and offline log modes never start a web server.
+
+1. Use a long, random `DASHBOARD_TOKEN` in `.env`. Choose **2 · Website only** or **3 · Both** and leave the bot running.
+2. Sign in on the host at [http://127.0.0.1:8787](http://127.0.0.1:8787) or your configured port. Under **Overview → Public dashboard**, wait for **HTTPS active** and choose **Copy HTTPS link**.
+3. Save the link privately and test it on your phone over mobile data before leaving. Check the exact HTTPS address and enter your dashboard token. Never put the token in the URL. Anyone with the token can read, export or delete messages, control bots and change settings.
+4. To disconnect public access, clear **Settings → Public dashboard** and save, or edit the file. The bot checks this switch every two seconds. You can always sign in locally. A remote tab checks for changes every five seconds.
+
+```toml
+Enforce-Public-dashboard = "On"
+```
+
+The app also accepts `Enforce-Public-dashboard=On` and `Enforce-Public-dashboard=Off`. A missing key defaults to On. A missing or invalid configuration file disables public access.
+
+**Temporary link.** With `PUBLIC_DASHBOARD_URL` blank, the bot opens an outbound [Cloudflare Quick Tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/do-more-with-tunnels/trycloudflare/). Keep the host online. No router port forwarding is needed. The login page is public and Cloudflare terminates TLS, so use this only if you trust Cloudflare to handle the token and archive traffic. The database stays on the host. A restart, update or reconnection may change the URL. Copy the new address locally and sign in again. Quick Tunnels are intended for testing and have no uptime guarantee.
+
+- Windows x64 and Linux x64, ARM64 and ARM download the official `cloudflared` 2026.12.2 helper on first use and check its size and SHA-256 before running it. The cache lives in `.message-saver-tools`.
+- In Android Termux, run `pkg install cloudflared`. Keep Termux running. If the tunnel fails, local access stays available and the bot retries. Off skips the helper entirely.
+
+**Fixed address.** For reliable access after restarts, configure a trusted HTTPS reverse proxy on the same host with a domain and a valid certificate. Preserve the original Host, overwrite `X-Forwarded-Proto` with `https` for HTTPS requests, redirect HTTP to HTTPS and disable caching and sensitive request logging. Forward to `127.0.0.1:8787` or your selected port. Set `PUBLIC_DASHBOARD_URL=https://archive.example.org` in `.env` using your actual domain without a path or custom port, then restart. This selects the proxy instead of a Quick Tunnel. It does not configure DNS or provision a certificate. Test the link from another network.
 
 ## What's new in 2.4V
 
@@ -15,15 +37,15 @@ Save new Discord messages on your device in encrypted files, a local dashboard, 
 - **Settings** adds visual controls and bot profiles with recording, DM, channel and retention limits. The advanced TOML editor remains available.
 - **العربية** switches the dashboard to Arabic with a right-to-left layout. In a compatible browser, choose **Install app** or **Add to Home Screen** on the same device. The installed dashboard still needs the local bot running. It never caches your archive offline.
 
-[Automatic updates](#automatic-updates) restart the bot in the same mode and refresh open dashboard tabs. Signed-in tabs reconnect automatically. The feature is off by default.
+[Automatic updates](#automatic-updates) restart the bot in the same mode and refresh open dashboard tabs. Signed-in tabs can reconnect automatically when the address stays the same. The feature is off by default.
 
 Open **Website only** or **Both** and sign in on the same device. The dashboard token now allows bot control, configuration changes, updates and rollback. Keep it private and lock the dashboard before leaving the device.
 
 - **Archive** receives authenticated change events and keeps a five-second fallback. Pause freezes the view while recording continues. Resume returns to page one. Turn off **Follow newest** to hold your place. Search by text, saved username, author ID, exact message ID, server ID, channel ID, bot ID and inclusive UTC dates. Text matches are highlighted. Search uses saved names, including the latest retained name for a legacy ID. A current name available only through Discord may appear on screen without matching the username filter.
 - **Bots** shows uptime for each current connection, heartbeat latency, reconnects, messages saved this session, errors and cached permission warnings. Start, stop or restart a single bot. A stopped slot stays off for this session. Missed messages cannot be recovered. Disconnected or crashed clients retry automatically with increasing delays up to five minutes. If the entire application exits, start it again. Check Message Content Intent and channel access when troubleshooting. Hidden channels may be absent from Discord’s cache.
 - **Activity** groups retained dashboard messages by UTC hour, day, server or channel. Select a bar to open its records. Refresh to recalculate charts, database size, log size, backup size and free disk space. Remaining message capacity is an estimate based on average stored size. Terminal-only text stays outside the web archive.
-- **Settings** offers dark, light and AMOLED black themes and a custom accent. Browser alerts require permission and an unlocked tab. The configuration editor validates `config.toml` and refuses conflicting edits. Changes apply after restart. Review recording permissions and data removal before saving. Never put secrets in this file or its comments.
-- **Check for updates** reads GitHub’s latest release and changelog. Manual checks are limited to one per minute. Automatic checks continue every three minutes. Rollback reinstalls the verified **2.3.2V** build and keeps compatible settings, data and logs. It requires network access and the same build tools as an update. Manual rollback resets automatic installation to Off and drops 2.4-only options. Review and remove profiles first because older versions cannot enforce them. To recover without the dashboard, stop all bots, open the setup folder and run `.\\discord_client.exe --rollback` on Windows or `bash start-bot.sh --rollback` on Termux or Linux. Restart after installation and choose **Ignore** if you want to stay on that version.
+- **Settings** offers dark, light and AMOLED black themes and a custom accent. Browser alerts require permission and an unlocked tab. The configuration editor validates `config.toml` and refuses conflicting edits. Public access changes within seconds. Other changes apply after restart. Review recording permissions and data removal before saving. Never put secrets in this file or its comments.
+- **Check for updates** reads GitHub’s latest release and changelog. Manual checks are limited to one per minute. Automatic checks continue every three minutes. Rollback reinstalls the verified **2.4V** build and keeps compatible settings, data and logs. It requires network access and the same build tools as an update. Manual rollback resets automatic installation to Off and removes the public dashboard setting. Bot profiles stay in place. To recover without the dashboard, stop all bots, open the setup folder and run `.\\discord_client.exe --rollback` on Windows or `bash start-bot.sh --rollback` on Termux or Linux. Restart after installation and choose **Ignore** if you want to stay on that version.
 
 ### Native alerts and encrypted backups
 
@@ -37,7 +59,7 @@ These options start disabled. Edit `.env` in the installation folder and restart
 
 ## Bot profiles and recovery
 
-The visual editor applies changes at restart. Slots start at 1 and follow the order of `DISCORD_BOT_TOKENS`. Recheck profiles when reordering tokens. A profile can restrict the global scope, never expand it. An empty profile channel list inherits the global selection. A DM still requires consent. Every bot that can see a channel must be configured appropriately. When multiple bots see a message, its first successful recording determines the slot and expiry. Older records without slot metadata use the global retention limit. A shorter retention setting can permanently delete older records at restart.
+Bot profile changes apply at restart. Slots start at 1 and follow the order of `DISCORD_BOT_TOKENS`. Recheck profiles when reordering tokens. A profile can restrict the global scope, never expand it. An empty profile channel list inherits the global selection. A DM still requires consent. Every bot that can see a channel must be configured appropriately. When multiple bots see a message, its first successful recording determines the slot and expiry. Older records without slot metadata use the global retention limit. A shorter retention setting can permanently delete older records at restart.
 
 ```toml
 # Put global settings above all tables.
@@ -71,7 +93,7 @@ The app also accepts `auto-update=On`. The default `"Off"` or an absent key keep
 
 **Upgrading from 2.3.1V or earlier requires one final manual start.** Select your mode and sign in again. Future automatic upgrades refresh open tabs on the same port. Unlocked tabs reconnect with a single-use code that expires in 45 seconds. Locked tabs stay locked. A changed token, a manual restart or blocked tab storage requires a new sign-in.
 
-On 2.2.4V or 2.3V, wait up to three minutes for the prompt. On 2.2.2V and 2.2.3V, choose **Update** when prompted. Those versions check every six hours. Restart once to check sooner. On 2.2.1V or earlier, install **2.4V** manually once. Start the installed app as usual. In modes 1–3, it checks the public GitHub Latest release at startup and every three minutes while running. New stable releases appear when GitHub has published the installer and its checksum for your platform. If offline or rate limited, the app tries again on the next check. It sends no tokens, settings or message data to GitHub. The offline viewer skips these checks.
+On 2.2.4V or 2.3V, wait up to three minutes for the prompt. On 2.2.2V and 2.2.3V, choose **Update** when prompted. Those versions check every six hours. Restart once to check sooner. On 2.2.1V or earlier, install **2.4.1V** manually once. Start the installed app as usual. In modes 1–3, it checks the public GitHub Latest release at startup and every three minutes while running. New stable releases appear when GitHub has published the installer and its checksum for your platform. If offline or rate limited, the app tries again on the next check. It sends no tokens, settings or message data to GitHub. The offline viewer skips these checks.
 
 - **Dashboard** — Sign in and choose **Update** or **Ignore** in the new version banner.
 - **Windows terminal** — Choose **Yes** to update or **No** to ignore in the Windows dialog.
@@ -88,7 +110,7 @@ For manual updates, **start Message Saver again** after it closes. Confirm the n
 ### Windows
 
 1. Run `MessageSaverBot-Setup.exe`. The installer is unsigned. The Windows version includes the compiled bot.
-2. Open **Start → Message Saver Bot V2 → Open Setup Folder**. The shortcut still says **V2** in 2.4V. The default location is `%LOCALAPPDATA%\MessageSaverBotV2`.
+2. Open **Start → Message Saver Bot V2 → Open Setup Folder**. The shortcut still says **V2** in 2.4.1V. The default location is `%LOCALAPPDATA%\MessageSaverBotV2`.
 3. Edit the existing `.env` and `config.toml` files in that folder. Keep their exact names, without a `.txt` extension.
 
 ### Android with Termux
@@ -96,7 +118,7 @@ For manual updates, **start Message Saver again** after it closes. Confirm the n
 Install [Termux](https://f-droid.org/packages/com.termux/) and download `setup-termux.sh` to Downloads. Run these commands in Termux and grant storage access when prompted.
 
 ```bash
-pkg install rust clang make curl tar
+pkg install rust clang make curl tar cloudflared
 termux-setup-storage
 bash ~/storage/downloads/setup-termux.sh
 cd ~/.local/share/message-saver-bot
@@ -206,9 +228,9 @@ In modes **1** and **3**, the first bot connection starts the terminal lock time
 
 ### Local dashboard
 
-In modes **2** and **3**, open [http://127.0.0.1:8787](http://127.0.0.1:8787) on the same device. If you changed `port`, use that port. Keep the dashboard local. The tab exchanges the dashboard token for an in-memory session. Locking, manually reloading or closing the tab clears that session. The terminal lock leaves the website session active.
+In modes **2** and **3**, open [http://127.0.0.1:8787](http://127.0.0.1:8787) on the same device. If you changed `port`, use that port. For remote use, see [Public HTTPS dashboard](#public-https-dashboard). The tab exchanges the dashboard token for an in-memory session. Locking, manually reloading or closing the tab clears that session. The terminal lock leaves the website session active.
 
-The dashboard shows the server, channel, author username and recording bot username with their IDs. A server nickname or display name never substitutes for the username. Webhooks use the author name Discord provides. For older messages without a saved username, the dashboard and JSON export try the latest matching username in the retained archive, then the connected bot's profile cache or Discord's user API. These names may differ from the ones in use at the time. Each request looks up at most 50 uncached accounts and waits up to three seconds. Unresolved names appear as **Username unavailable** with the ID and export as empty strings. No message history is downloaded. Statistics refresh every five seconds. Page one refreshes live unless paused. New JSON downloads put each message in its own indented block inside a single array. Download again to replace an older compact export. CSV and JSON downloads use the last applied filters and allow up to 10,000 matching records.
+The dashboard shows the server, channel, author username and recording bot username with their IDs. A server nickname or display name never substitutes for the username. Webhooks use the author name Discord provides. For older messages without a saved username, the dashboard and JSON export try the latest matching username in the retained archive, then the connected bot's profile cache or Discord's user API. These names may differ from the ones in use at the time. Each request looks up at most 50 uncached accounts and waits up to three seconds. Unresolved names appear as **Username unavailable** with the ID and export as empty strings. No message history is downloaded. Statistics refresh every five seconds. Page one refreshes live locally and every five seconds remotely unless paused. New JSON downloads put each message in its own indented block inside a single array. Download again to replace an older compact export. CSV and JSON downloads use the last applied filters and allow up to 10,000 matching records.
 
 ## Troubleshooting
 

@@ -36,6 +36,18 @@ impl Auth {
             tickets: Default::default(),
         }
     }
+    pub fn public_scope(&self) -> Self {
+        // Bind this separate session to both the real token and the inherited
+        // browser session. Only a verified update can continue on a fixed URL.
+        let key = hmac::Key::new(hmac::HMAC_SHA256, self.dashboard.as_bytes());
+        let mac = hmac::sign(&key, self.browser.as_bytes());
+        let mut seed = Zeroizing::new([0; 32]);
+        seed.copy_from_slice(mac.as_ref());
+        Self::new(self.dashboard.to_string(), &seed)
+    }
+    pub fn is_browser(&self, value: &str) -> bool {
+        bool::from(value.as_bytes().ct_eq(self.browser.as_bytes()))
+    }
     pub fn browser(&self) -> &str {
         self.browser.as_str()
     }
@@ -85,6 +97,10 @@ mod tests {
         assert!(!first.allows("", true));
         assert_ne!(first.browser(), "secret");
         assert!(resumed.allows(first.browser(), true));
+        assert!(resumed
+            .public_scope()
+            .allows(first.public_scope().browser(), true));
+        assert!(!resumed.public_scope().allows(first.browser(), true));
         assert!(!Auth::new("changed".into(), &seed).allows(first.browser(), true));
         assert!(!Auth::new("secret".into(), &random()).allows(first.browser(), true));
         let code = resumed.ticket().unwrap();
